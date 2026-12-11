@@ -84,8 +84,9 @@ func parseFormattedEntry(entry *FormattedTweetEntry) *twitter.Tweet {
 									for _, v := range variantList {
 										if vv, ok := v.(map[string]any); ok {
 											parsed = append(parsed, twitter.VideoVariant{
-												URL:     getStringFromMap(vv, "url"),
-												Bitrate: int64(getIntFromMap(vv, "bitrate")),
+												URL:         getStringFromMap(vv, "url"),
+												Bitrate:     int64(getIntFromMap(vv, "bitrate")),
+												ContentType: getStringFromMap(vv, "content_type"),
 											})
 										}
 									}
@@ -117,9 +118,17 @@ func parseFormattedEntry(entry *FormattedTweetEntry) *twitter.Tweet {
 			if result, ok := userResults["result"].(map[string]any); ok {
 				tweet.Creator = &twitter.User{}
 
+				if uCore, ok := result["core"].(map[string]any); ok {
+					tweet.Creator.Name = html.UnescapeString(getStringFromMap(uCore, "name"))
+					tweet.Creator.ScreenName = getStringFromMap(uCore, "screen_name")
+				}
 				if legacy, ok := result["legacy"].(map[string]any); ok {
-					tweet.Creator.Name = html.UnescapeString(getStringFromMap(legacy, "name"))
-					tweet.Creator.ScreenName = getStringFromMap(legacy, "screen_name")
+					if tweet.Creator.Name == "" {
+						tweet.Creator.Name = html.UnescapeString(getStringFromMap(legacy, "name"))
+					}
+					if tweet.Creator.ScreenName == "" {
+						tweet.Creator.ScreenName = getStringFromMap(legacy, "screen_name")
+					}
 				}
 			}
 		}

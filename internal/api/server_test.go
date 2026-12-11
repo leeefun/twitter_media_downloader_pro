@@ -2277,7 +2277,7 @@ func TestScheduledDownloadUsesUnifiedAdmissionWhenQueueIsClosed(t *testing.T) {
 	defer db.Close()
 
 	server.downloadQueue.CloseAndWait(time.Second)
-	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]*detachedRun)}
+	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]struct{})}
 
 	taskID, _ := server.scheduledDownload(scheduler.ScheduleEntry{
 		ID:     "schedule-user",
@@ -3328,7 +3328,7 @@ func TestHandleRetryAllFailedRejectsClosedQueue(t *testing.T) {
 	defer db.Close()
 
 	server.downloadQueue.CloseAndWait(time.Second)
-	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]*detachedRun)}
+	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]struct{})}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/errors/retry", nil)
 	rr := serveAPI(server, req)
 

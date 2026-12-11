@@ -219,7 +219,7 @@ func (s *Server) handleUpdateSchedulesRaw(w http.ResponseWriter, r *http.Request
 		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid YAML format", err.Error())
 		return
 	}
-	testConf, err := normalizeAndValidateScheduleConfig(testConf)
+	_, err := normalizeAndValidateScheduleConfig(testConf)
 	if err != nil {
 		logScheduleValidationFailed("update_raw", err)
 		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid schedule configuration", err.Error())

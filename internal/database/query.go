@@ -20,11 +20,8 @@ var countTableIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\s+\w+)?(?:\
 
 // QueryOptions 查询选项
 type QueryOptions struct {
-	Where   string
-	Args    []interface{}
-	OrderBy string
-	Limit   int
-	Offset  int
+	Where string
+	Args  []interface{}
 }
 
 // Count 获取总数

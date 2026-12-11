@@ -69,7 +69,6 @@ __pycache__/
 *.py[cod]
 
 # === OS Generated Files ===
-.DS_Store
 Desktop.ini
 *.bak
 *.tmp

@@ -163,30 +163,6 @@ func TestHandleStatic_JS(t *testing.T) {
 	assert.Equal(t, "application/javascript; charset=utf-8", rr.Header().Get("Content-Type"))
 }
 
-func TestHandleStatic_PNG(t *testing.T) {
-	t.Skip("embedded image.png not available in test build")
-}
-
-func TestHandleStatic_JPG(t *testing.T) {
-	t.Skip("embedded image.jpg not available in test build")
-}
-
-func TestHandleStatic_SVG(t *testing.T) {
-	t.Skip("embedded icon.svg not available in test build")
-}
-
-func TestHandleStatic_JSON(t *testing.T) {
-	t.Skip("embedded data.json not available in test build")
-}
-
-func TestHandleStatic_HTML(t *testing.T) {
-	t.Skip("embedded page.html not available in test build")
-}
-
-func TestHandleStatic_UnknownExtension(t *testing.T) {
-	t.Skip("no embedded file with unknown extension available in test build")
-}
-
 func TestHandleStatic_PathTraversal(t *testing.T) {
 	server := &Server{}
 

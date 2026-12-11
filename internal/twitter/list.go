@@ -51,7 +51,7 @@ func GetLst(ctx context.Context, client *resty.Client, id uint64) (*List, error)
 }
 
 func parseList(list *gjson.Result) (*List, error) {
-	if !list.Exists() {
+	if !list.Exists() || !list.IsObject() {
 		return nil, fmt.Errorf("the list doesn't exist")
 	}
 	id_str := list.Get("id_str")
@@ -60,6 +60,9 @@ func parseList(list *gjson.Result) (*List, error) {
 
 	result := List{}
 	result.Id = id_str.Uint()
+	if result.Id == 0 {
+		return nil, fmt.Errorf("the list doesn't exist")
+	}
 	result.MemberCount = int(member_count.Int())
 	result.Name = html.UnescapeString(name.String())
 
@@ -78,11 +81,7 @@ func itemContentsToUsers(itemContents []gjson.Result) MembersResult {
 		Users: make([]*User, 0, len(itemContents)),
 	}
 	for _, ic := range itemContents {
-		user_results, err := getResults(ic, timelineUser)
-		if err != nil {
-			log.Debugf("[twitter] Timeline user result parse failed error=%q", errorForLog(err))
-			continue
-		}
+		user_results := ic.Get("user_results")
 		if user_results.String() == "{}" {
 			continue
 		}

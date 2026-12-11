@@ -77,13 +77,19 @@ func getUrlsFromMedia(media *gjson.Result) (urls []string, legacyURLs []string) 
 	for _, m := range media.Array() {
 		switch m.Get("type").String() {
 		case "video", "animated_gif":
-			url, legacyURL := videoVariantURLs(m.Get("video_info.variants"))
-			urls = append(urls, url)
+			u, legacyURL := videoVariantURLs(m.Get("video_info.variants"))
+			if u == "" {
+				continue
+			}
+			urls = append(urls, u)
 			legacyURLs = append(legacyURLs, legacyURL)
 		case "photo":
-			url := m.Get("media_url_https").String()
-			urls = append(urls, url)
-			legacyURLs = append(legacyURLs, url)
+			u := m.Get("media_url_https").String()
+			if u == "" {
+				continue
+			}
+			urls = append(urls, u)
+			legacyURLs = append(legacyURLs, u)
 		}
 	}
 	return urls, legacyURLs
@@ -92,8 +98,9 @@ func getUrlsFromMedia(media *gjson.Result) (urls []string, legacyURLs []string) 
 // VideoVariant is the minimal source-independent representation used to make
 // video selection identical for GraphQL tweets and saved loongtweet JSON.
 type VideoVariant struct {
-	URL     string
-	Bitrate int64
+	URL         string
+	Bitrate     int64
+	ContentType string
 }
 
 // SelectVideoVariantURLs returns the preferred highest-bitrate URL and the
@@ -101,6 +108,7 @@ type VideoVariant struct {
 // The latter is retained only to locate existing filenames during an upgrade.
 func SelectVideoVariantURLs(variants []VideoVariant) (preferredURL, legacyURL string) {
 	var lastUsableURL string
+	var lastMP4URL string
 	var maxBitrate int64
 	for _, variant := range variants {
 		legacyURL = variant.URL
@@ -108,34 +116,33 @@ func SelectVideoVariantURLs(variants []VideoVariant) (preferredURL, legacyURL st
 			continue
 		}
 		lastUsableURL = variant.URL
+		if variant.ContentType == "video/mp4" {
+			lastMP4URL = variant.URL
+		}
 		if variant.Bitrate > maxBitrate {
 			maxBitrate = variant.Bitrate
 			preferredURL = variant.URL
 		}
 	}
 	if preferredURL == "" {
-		preferredURL = lastUsableURL
+		if lastMP4URL != "" {
+			preferredURL = lastMP4URL
+		} else {
+			preferredURL = lastUsableURL
+		}
 	}
 	return preferredURL, legacyURL
 }
 
 func videoVariantURLs(variants gjson.Result) (string, string) {
-	parsed := make([]VideoVariant, 0, len(variants.Array()))
-	for _, variant := range variants.Array() {
+	arr := variants.Array()
+	parsed := make([]VideoVariant, 0, len(arr))
+	for _, variant := range arr {
 		parsed = append(parsed, VideoVariant{
-			URL:     variant.Get("url").String(),
-			Bitrate: variant.Get("bitrate").Int(),
+			URL:         variant.Get("url").String(),
+			Bitrate:     variant.Get("bitrate").Int(),
+			ContentType: variant.Get("content_type").String(),
 		})
 	}
 	return SelectVideoVariantURLs(parsed)
-}
-
-// bestVideoVariantURL selects the URL of the highest-bitrate video variant,
-// mirroring the explicit max-bitrate pick used for formatted entries
-// (json_folder_download parseFormattedEntry): playlist variants without a
-// bitrate are never preferred. Falls back to the last variant when none
-// declares a bitrate, which reproduces the legacy @reverse.0 selection.
-func bestVideoVariantURL(variants gjson.Result) string {
-	bestURL, _ := videoVariantURLs(variants)
-	return bestURL
 }

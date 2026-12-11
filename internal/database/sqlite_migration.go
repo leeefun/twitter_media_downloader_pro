@@ -73,11 +73,6 @@ func migrateExistingDatabase(path string) error {
 		removeSQLiteFiles(tempPath)
 		return fmt.Errorf("failed to create migration target tables at %q: %w", tempPath, err)
 	}
-	if err := MigrateDatabase(targetDB); err != nil {
-		targetDB.Close()
-		removeSQLiteFiles(tempPath)
-		return fmt.Errorf("failed to prepare migration target database %q: %w", tempPath, err)
-	}
 
 	if err := copyAllData(sourceDB, targetDB); err != nil {
 		targetDB.Close()

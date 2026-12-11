@@ -61,7 +61,7 @@ func BatchLogin(ctx context.Context, opts BatchLoginOptions, cookies []AccountCo
 	wg.Wait()
 	log.Infof("[twitter] Additional accounts loaded count=%d configured=%d", len(clients), len(cookies))
 	for i, msg := range msgs {
-		msg = strings.TrimSpace(strings.TrimPrefix(msg, "-"))
+		msg = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(msg), "-"))
 		if msg == "" {
 			continue
 		}

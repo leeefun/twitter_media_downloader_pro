@@ -31,35 +31,27 @@ type sourceUserResults struct {
 }
 
 type sourceUser struct {
-	Typename                   string                    `json:"__typename"`
-	AffiliatesHighlightedLabel map[string]interface{}    `json:"affiliates_highlighted_label"`
-	HasGraduatedAccess         bool                      `json:"has_graduated_access"`
-	IsBlueVerified             bool                      `json:"is_blue_verified"`
-	Avatar                     *avatar                   `json:"avatar,omitempty"`
-	Core                       userCore                  `json:"core"`
-	DmPermissions              *dmPermissions            `json:"dm_permissions,omitempty"`
-	FollowRequestSent          bool                      `json:"follow_request_sent"`
-	GrokTranslatedBio          json.RawMessage           `json:"grok_translated_bio_with_availability,omitempty"`
-	ID                         string                    `json:"id"`
-	Legacy                     userLegacy                `json:"legacy"`
-	Location                   *location                 `json:"location,omitempty"`
-	MediaPermissions           *mediaPermissions         `json:"media_permissions,omitempty"`
-	ParodyCommentaryFanLabel   string                    `json:"parody_commentary_fan_label,omitempty"`
-	Privacy                    *privacy                  `json:"privacy,omitempty"`
-	ProfileBio                 *profileBio               `json:"profile_bio,omitempty"`
-	ProfileDescriptionLanguage string                    `json:"profile_description_language,omitempty"`
-	ProfileImageShape          string                    `json:"profile_image_shape"`
-	RelationshipPerspectives   *relationshipPerspectives `json:"relationship_perspectives,omitempty"`
-	RestID                     string                    `json:"rest_id"`
-	SuperFollowEligible        bool                      `json:"super_follow_eligible"`
-	SuperFollowedBy            bool                      `json:"super_followed_by"`
-	SuperFollowing             bool                      `json:"super_following"`
-	TipjarSettings             map[string]interface{}    `json:"tipjar_settings,omitempty"`
-	Verification               *verification             `json:"verification,omitempty"`
-}
-
-type profileBio struct {
-	Description string `json:"description"`
+	Typename                   string                   `json:"__typename"`
+	AffiliatesHighlightedLabel map[string]interface{}   `json:"affiliates_highlighted_label"`
+	HasGraduatedAccess         bool                     `json:"has_graduated_access"`
+	IsBlueVerified             bool                     `json:"is_blue_verified"`
+	Avatar                     avatar                   `json:"avatar,omitempty"`
+	Core                       userCore                 `json:"core"`
+	DmPermissions              dmPermissions            `json:"dm_permissions,omitempty"`
+	FollowRequestSent          bool                     `json:"follow_request_sent"`
+	ID                         string                   `json:"id"`
+	Legacy                     userLegacy               `json:"legacy"`
+	Location                   location                 `json:"location,omitempty"`
+	MediaPermissions           mediaPermissions         `json:"media_permissions,omitempty"`
+	Privacy                    privacy                  `json:"privacy,omitempty"`
+	ProfileImageShape          string                   `json:"profile_image_shape"`
+	RelationshipPerspectives   relationshipPerspectives `json:"relationship_perspectives,omitempty"`
+	RestID                     string                   `json:"rest_id"`
+	SuperFollowEligible        bool                     `json:"super_follow_eligible"`
+	SuperFollowedBy            bool                     `json:"super_followed_by"`
+	SuperFollowing             bool                     `json:"super_following"`
+	TipjarSettings             map[string]interface{}   `json:"tipjar_settings,omitempty"`
+	Verification               verification             `json:"verification,omitempty"`
 }
 
 type avatar struct {
@@ -301,53 +293,48 @@ type targetUser struct {
 }
 
 type targetUserLegacy struct {
-	BlockedBy               bool               `json:"blocked_by"`
-	Blocking                bool               `json:"blocking"`
-	CanDm                   bool               `json:"can_dm"`
-	CanMediaTag             bool               `json:"can_media_tag"`
-	CreatedAt               string             `json:"created_at"`
-	DefaultProfile          bool               `json:"default_profile"`
-	DefaultProfileImage     bool               `json:"default_profile_image"`
-	Description             string             `json:"description"`
-	Entities                targetUserEntities `json:"entities"`
-	FastFollowersCount      int                `json:"fast_followers_count"`
-	FavouritesCount         int                `json:"favourites_count"`
-	FollowRequestSent       bool               `json:"follow_request_sent"`
-	FollowedBy              bool               `json:"followed_by"`
-	FollowersCount          int                `json:"followers_count"`
-	Following               bool               `json:"following"`
-	FriendsCount            int                `json:"friends_count"`
-	HasCustomTimelines      bool               `json:"has_custom_timelines"`
-	IsTranslator            bool               `json:"is_translator"`
-	ListedCount             int                `json:"listed_count"`
-	Location                string             `json:"location,omitempty"`
-	MediaCount              int                `json:"media_count"`
-	Muting                  bool               `json:"muting"`
-	Name                    string             `json:"name"`
-	NeedsPhoneVerification  bool               `json:"needs_phone_verification"`
-	NormalFollowersCount    int                `json:"normal_followers_count"`
-	Notifications           bool               `json:"notifications"`
-	PinnedTweetIDsStr       []string           `json:"pinned_tweet_ids_str"`
-	PossiblySensitive       bool               `json:"possibly_sensitive"`
-	ProfileBannerURL        string             `json:"profile_banner_url"`
-	ProfileImageURLHTTPS    string             `json:"profile_image_url_https,omitempty"`
-	ProfileInterstitialType string             `json:"profile_interstitial_type,omitempty"`
-	Protected               bool               `json:"protected"`
-	ScreenName              string             `json:"screen_name"`
-	StatusesCount           int                `json:"statuses_count"`
-	TimeZone                string             `json:"time_zone"`
-	TranslatorType          string             `json:"translator_type"`
-	URL                     string             `json:"url"`
-	UtcOffset               int                `json:"utc_offset"`
-	Verified                bool               `json:"verified"`
-	WantRetweets            bool               `json:"want_retweets"`
-	WithheldDescription     string             `json:"withheld_description"`
-	WithheldScope           string             `json:"withheld_scope"`
-}
-
-type targetUserEntities struct {
-	Description entitiesDescription `json:"description"`
-	URL         *urlEntities        `json:"url,omitempty"`
+	BlockedBy               bool         `json:"blocked_by"`
+	Blocking                bool         `json:"blocking"`
+	CanDm                   bool         `json:"can_dm"`
+	CanMediaTag             bool         `json:"can_media_tag"`
+	CreatedAt               string       `json:"created_at"`
+	DefaultProfile          bool         `json:"default_profile"`
+	DefaultProfileImage     bool         `json:"default_profile_image"`
+	Description             string       `json:"description"`
+	Entities                userEntities `json:"entities"`
+	FastFollowersCount      int          `json:"fast_followers_count"`
+	FavouritesCount         int          `json:"favourites_count"`
+	FollowRequestSent       bool         `json:"follow_request_sent"`
+	FollowedBy              bool         `json:"followed_by"`
+	FollowersCount          int          `json:"followers_count"`
+	Following               bool         `json:"following"`
+	FriendsCount            int          `json:"friends_count"`
+	HasCustomTimelines      bool         `json:"has_custom_timelines"`
+	IsTranslator            bool         `json:"is_translator"`
+	ListedCount             int          `json:"listed_count"`
+	Location                string       `json:"location,omitempty"`
+	MediaCount              int          `json:"media_count"`
+	Muting                  bool         `json:"muting"`
+	Name                    string       `json:"name"`
+	NeedsPhoneVerification  bool         `json:"needs_phone_verification"`
+	NormalFollowersCount    int          `json:"normal_followers_count"`
+	Notifications           bool         `json:"notifications"`
+	PinnedTweetIDsStr       []string     `json:"pinned_tweet_ids_str"`
+	PossiblySensitive       bool         `json:"possibly_sensitive"`
+	ProfileBannerURL        string       `json:"profile_banner_url"`
+	ProfileImageURLHTTPS    string       `json:"profile_image_url_https,omitempty"`
+	ProfileInterstitialType string       `json:"profile_interstitial_type,omitempty"`
+	Protected               bool         `json:"protected"`
+	ScreenName              string       `json:"screen_name"`
+	StatusesCount           int          `json:"statuses_count"`
+	TimeZone                string       `json:"time_zone"`
+	TranslatorType          string       `json:"translator_type"`
+	URL                     string       `json:"url"`
+	UtcOffset               int          `json:"utc_offset"`
+	Verified                bool         `json:"verified"`
+	WantRetweets            bool         `json:"want_retweets"`
+	WithheldDescription     string       `json:"withheld_description"`
+	WithheldScope           string       `json:"withheld_scope"`
 }
 
 type targetLegacy struct {
@@ -399,28 +386,28 @@ func convertSourceToTarget(source *sourceTweet) *targetTweet {
 	sourceLegacy := source.Legacy
 
 	targetUserLegacy := targetUserLegacy{
-		BlockedBy:               getBoolBlockedBy(sourceUser.RelationshipPerspectives),
-		Blocking:                getBoolBlocking(sourceUser.RelationshipPerspectives),
-		CanDm:                   getBoolFromDmPermissions(sourceUser.DmPermissions),
-		CanMediaTag:             getBoolFromMediaPermissions(sourceUser.MediaPermissions),
+		BlockedBy:               sourceUser.RelationshipPerspectives.BlockedBy,
+		Blocking:                sourceUser.RelationshipPerspectives.Blocking,
+		CanDm:                   sourceUser.DmPermissions.CanDm,
+		CanMediaTag:             sourceUser.MediaPermissions.CanMediaTag,
 		CreatedAt:               sourceUser.Core.CreatedAt,
 		DefaultProfile:          sourceUserLegacy.DefaultProfile,
 		DefaultProfileImage:     sourceUserLegacy.DefaultProfileImage,
 		Description:             sourceUserLegacy.Description,
-		Entities:                convertUserEntities(sourceUserLegacy.Entities),
+		Entities:                sourceUserLegacy.Entities,
 		FastFollowersCount:      sourceUserLegacy.FastFollowersCount,
 		FavouritesCount:         sourceUserLegacy.FavouritesCount,
 		FollowRequestSent:       sourceUser.FollowRequestSent,
-		FollowedBy:              getBoolFollowedBy(sourceUser.RelationshipPerspectives),
+		FollowedBy:              sourceUser.RelationshipPerspectives.FollowedBy,
 		FollowersCount:          sourceUserLegacy.FollowersCount,
-		Following:               getBoolFollowing(sourceUser.RelationshipPerspectives),
+		Following:               sourceUser.RelationshipPerspectives.Following,
 		FriendsCount:            sourceUserLegacy.FriendsCount,
 		HasCustomTimelines:      sourceUserLegacy.HasCustomTimelines,
 		IsTranslator:            sourceUserLegacy.IsTranslator,
 		ListedCount:             sourceUserLegacy.ListedCount,
-		Location:                getLocation(sourceUser.Location),
+		Location:                sourceUser.Location.Location,
 		MediaCount:              sourceUserLegacy.MediaCount,
-		Muting:                  getBoolMuting(sourceUser.RelationshipPerspectives),
+		Muting:                  sourceUser.RelationshipPerspectives.Muting,
 		Name:                    sourceUser.Core.Name,
 		NeedsPhoneVerification:  sourceUserLegacy.NeedsPhoneVerification,
 		NormalFollowersCount:    sourceUserLegacy.NormalFollowersCount,
@@ -428,16 +415,16 @@ func convertSourceToTarget(source *sourceTweet) *targetTweet {
 		PinnedTweetIDsStr:       sourceUserLegacy.PinnedTweetIDsStr,
 		PossiblySensitive:       sourceUserLegacy.PossiblySensitive,
 		ProfileBannerURL:        sourceUserLegacy.ProfileBannerURL,
-		ProfileImageURLHTTPS:    getAvatarURL(sourceUser.Avatar),
+		ProfileImageURLHTTPS:    sourceUser.Avatar.ImageURL,
 		ProfileInterstitialType: sourceUserLegacy.ProfileInterstitialType,
-		Protected:               getBoolFromPrivacy(sourceUser.Privacy),
+		Protected:               sourceUser.Privacy.Protected,
 		ScreenName:              sourceUser.Core.ScreenName,
 		StatusesCount:           sourceUserLegacy.StatusesCount,
 		TimeZone:                sourceUserLegacy.TimeZone,
 		TranslatorType:          sourceUserLegacy.TranslatorType,
 		URL:                     sourceUserLegacy.URL,
 		UtcOffset:               sourceUserLegacy.UtcOffset,
-		Verified:                getBoolFromVerification(sourceUser.Verification),
+		Verified:                sourceUser.Verification.Verified,
 		WantRetweets:            sourceUserLegacy.WantRetweets,
 		WithheldDescription:     sourceUserLegacy.WithheldDescription,
 		WithheldScope:           sourceUserLegacy.WithheldScope,
@@ -500,83 +487,6 @@ func convertSourceToTarget(source *sourceTweet) *targetTweet {
 
 // ========== 辅助函数 ==========
 
-func getBoolBlockedBy(rp *relationshipPerspectives) bool {
-	if rp == nil {
-		return false
-	}
-	return rp.BlockedBy
-}
-
-func getBoolBlocking(rp *relationshipPerspectives) bool {
-	if rp == nil {
-		return false
-	}
-	return rp.Blocking
-}
-
-func getBoolFollowedBy(rp *relationshipPerspectives) bool {
-	if rp == nil {
-		return false
-	}
-	return rp.FollowedBy
-}
-
-func getBoolFollowing(rp *relationshipPerspectives) bool {
-	if rp == nil {
-		return false
-	}
-	return rp.Following
-}
-
-func getBoolMuting(rp *relationshipPerspectives) bool {
-	if rp == nil {
-		return false
-	}
-	return rp.Muting
-}
-
-func getBoolFromDmPermissions(dp *dmPermissions) bool {
-	if dp == nil {
-		return false
-	}
-	return dp.CanDm
-}
-
-func getBoolFromMediaPermissions(mp *mediaPermissions) bool {
-	if mp == nil {
-		return false
-	}
-	return mp.CanMediaTag
-}
-
-func getBoolFromPrivacy(p *privacy) bool {
-	if p == nil {
-		return false
-	}
-	return p.Protected
-}
-
-func getBoolFromVerification(v *verification) bool {
-	if v == nil {
-		return false
-	}
-	return v.Verified
-}
-
-func getLocation(l *location) string {
-	if l == nil {
-		return ""
-	}
-	return l.Location
-}
-
-func getAvatarURL(a *avatar) string {
-	if a == nil {
-		return ""
-	}
-	return a.ImageURL
-}
-
 // upgradeMediaToHighQuality 将推文媒体 URL 升级为最高质量（原地修改 ee 并返回）。
 func upgradeMediaToHighQuality(ee *extendedEntities) *extendedEntities {
 	if ee == nil || len(ee.Media) == 0 {
@@ -587,16 +497,6 @@ func upgradeMediaToHighQuality(ee *extendedEntities) *extendedEntities {
 		ee.Media[i].MediaURLHTTPS = upgradePhotoMediaURL(ee.Media[i].Type, ee.Media[i].MediaURLHTTPS)
 	}
 	return ee
-}
-
-func convertUserEntities(ue userEntities) targetUserEntities {
-	result := targetUserEntities{
-		Description: ue.Description,
-	}
-	if ue.URL != nil {
-		result.URL = ue.URL
-	}
-	return result
 }
 
 func convertTweetEntities(te tweetEntities) targetTweetEntities {

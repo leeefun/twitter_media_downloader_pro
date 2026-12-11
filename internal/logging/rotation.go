@@ -1,7 +1,7 @@
 package logging
 
 import (
-	"github.com/natefinch/lumberjack"
+	"gopkg.in/natefinch/lumberjack.v2"
 	log "github.com/sirupsen/logrus"
 )
 

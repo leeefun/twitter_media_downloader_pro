@@ -4,7 +4,15 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"syscall"
 )
+
+func shutdownSignals() []os.Signal {
+	return []os.Signal{
+		os.Interrupt,
+		syscall.SIGTERM,
+	}
+}
 
 type shutdownSignalSubscription struct {
 	signals  chan os.Signal

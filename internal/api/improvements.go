@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -123,7 +124,7 @@ func (s *Server) handleDownloadContext(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) additionalCookiesPath() string {
-	return s.appRootPath + "/additional_cookies.yaml"
+	return filepath.Join(s.appRootPath, "additional_cookies.yaml")
 }
 
 // TasksQueryResponse 服务端过滤分页后的任务列表。
@@ -238,11 +239,30 @@ func parseIntQuery(raw string, fallback int) int {
 	return value
 }
 
-func parseTaskStatusFilter(raw string) (map[TaskStatus]struct{}, bool) {
+func parseCSVFilter[T ~string](raw string, valid map[T]struct{}, lower bool) (map[T]struct{}, bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return nil, true
 	}
+	result := make(map[T]struct{})
+	for _, part := range strings.Split(raw, ",") {
+		s := strings.TrimSpace(part)
+		if s == "" {
+			continue
+		}
+		if lower {
+			s = strings.ToLower(s)
+		}
+		value := T(s)
+		if _, ok := valid[value]; !ok {
+			return nil, false
+		}
+		result[value] = struct{}{}
+	}
+	return result, true
+}
+
+func parseTaskStatusFilter(raw string) (map[TaskStatus]struct{}, bool) {
 	valid := map[TaskStatus]struct{}{
 		TaskStatusQueued:    {},
 		TaskStatusRunning:   {},
@@ -250,50 +270,20 @@ func parseTaskStatusFilter(raw string) (map[TaskStatus]struct{}, bool) {
 		TaskStatusFailed:    {},
 		TaskStatusCancelled: {},
 	}
-	result := make(map[TaskStatus]struct{})
-	for _, part := range strings.Split(raw, ",") {
-		value := TaskStatus(strings.TrimSpace(part))
-		if value == "" {
-			continue
-		}
-		if _, ok := valid[value]; !ok {
-			return nil, false
-		}
-		result[value] = struct{}{}
-	}
-	return result, true
+	return parseCSVFilter(raw, valid, false)
 }
 
 // parseTaskStageFilter 按进度阶段过滤。阶段来自 TaskProgress.Stage，只有运行中的
 // 任务会持续更新；排队任务没有阶段，因此不会命中任何具体阶段。
 func parseTaskStageFilter(raw string) (map[string]struct{}, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, true
-	}
 	valid := make(map[string]struct{}, len(taskStages))
 	for _, stage := range taskStages {
 		valid[string(stage)] = struct{}{}
 	}
-	result := make(map[string]struct{})
-	for _, part := range strings.Split(raw, ",") {
-		value := strings.ToLower(strings.TrimSpace(part))
-		if value == "" {
-			continue
-		}
-		if _, ok := valid[value]; !ok {
-			return nil, false
-		}
-		result[value] = struct{}{}
-	}
-	return result, true
+	return parseCSVFilter(raw, valid, true)
 }
 
 func parseTaskTypeFilter(raw string) (map[TaskType]struct{}, bool) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return nil, true
-	}
 	valid := map[TaskType]struct{}{
 		TaskTypeUserDownload:       {},
 		TaskTypeListDownload:       {},
@@ -306,18 +296,7 @@ func parseTaskTypeFilter(raw string) (map[TaskType]struct{}, bool) {
 		TaskTypeListProfile:        {},
 		TaskTypeRetryAllFailed:     {},
 	}
-	result := make(map[TaskType]struct{})
-	for _, part := range strings.Split(raw, ",") {
-		value := TaskType(strings.TrimSpace(part))
-		if value == "" {
-			continue
-		}
-		if _, ok := valid[value]; !ok {
-			return nil, false
-		}
-		result[value] = struct{}{}
-	}
-	return result, true
+	return parseCSVFilter(raw, valid, false)
 }
 
 func isTaskSortField(field string) bool {

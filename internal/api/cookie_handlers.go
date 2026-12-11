@@ -62,6 +62,7 @@ func (s *Server) handleUpdateCookiesRaw(w http.ResponseWriter, r *http.Request) 
 		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid YAML format", err.Error())
 		return
 	}
+	cleanCookies := make([]*config.Cookie, 0, len(testCookies))
 	for i, c := range testCookies {
 		if c == nil {
 			continue
@@ -71,7 +72,9 @@ func (s *Server) handleUpdateCookiesRaw(w http.ResponseWriter, r *http.Request) 
 				fmt.Sprintf("Account #%d: Auth Token and CT0 cannot both be empty", i+1))
 			return
 		}
+		cleanCookies = append(cleanCookies, c)
 	}
+	testCookies = cleanCookies
 
 	cookiesPath := filepath.Join(s.appRootPath, "additional_cookies.yaml")
 
@@ -111,6 +114,9 @@ func (s *Server) handleGetCookies(w http.ResponseWriter, _ *http.Request) {
 
 	items := make([]CookieItem, 0, len(cookies))
 	for i, c := range cookies {
+		if c == nil {
+			continue
+		}
 		items = append(items, CookieItem{
 			Index:     i,
 			AuthToken: maskSensitive(c.AuthToken),

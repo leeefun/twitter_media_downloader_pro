@@ -208,3 +208,9 @@ func TestWaitGlobalCooldown(t *testing.T) {
 
 	setGlobalCooldownUntil(time.Time{})
 }
+
+func setGlobalCooldownUntil(until time.Time) {
+	globalCooldownMu.Lock()
+	globalCooldownUntil = until
+	globalCooldownMu.Unlock()
+}

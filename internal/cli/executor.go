@@ -92,7 +92,7 @@ func (s cliTaskSelection) shouldWarnExclusiveMode(mode cliTaskMode) bool {
 	case cliTaskModeJSONFile:
 		return s.hasJSONFolder() || s.hasMarkDownloaded() || s.hasBatchDownload() || s.hasProfileDownload()
 	case cliTaskModeJSONFolder:
-		return s.hasJSONFile() || s.hasMarkDownloaded() || s.hasBatchDownload() || s.hasProfileDownload()
+		return s.hasMarkDownloaded() || s.hasBatchDownload() || s.hasProfileDownload()
 	case cliTaskModeMarkDownloaded:
 		return s.hasProfileDownload()
 	default:

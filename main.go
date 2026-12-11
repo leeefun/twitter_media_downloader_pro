@@ -189,7 +189,7 @@ func run(args []string) (runErr error) {
 	}
 
 	// CLI 模式
-	client, additional, _, db, err := initializeClients(ctx, conf, appRootPath, loginOpts, bootstrap.dbg)
+	client, additional, db, err := initializeClients(ctx, conf, appRootPath, loginOpts, bootstrap.dbg)
 	if err != nil {
 		return err
 	}
@@ -304,14 +304,14 @@ func initializeClients(
 	appRootPath string,
 	loginOpts twitter.LoginOptions,
 	enableRequestCounting bool,
-) (*resty.Client, []*resty.Client, *path.StorePath, *sqlx.DB, error) {
+) (*resty.Client, []*resty.Client, *sqlx.DB, error) {
 	pathHelper, err := path.NewStorePath(conf.RootPath)
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("[startup] store directory create failed root=%q: %w", logging.Path(conf.RootPath), err)
+		return nil, nil, nil, fmt.Errorf("[startup] store directory create failed root=%q: %w", logging.Path(conf.RootPath), err)
 	}
 	db, err := database.Connect(pathHelper.DB)
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("[db] connect failed path=%q: %w", logging.Path(pathHelper.DB), err)
+		return nil, nil, nil, fmt.Errorf("[db] connect failed path=%q: %w", logging.Path(pathHelper.DB), err)
 	}
 	log.Infof("[db] Connected path=%q", logging.Path(pathHelper.DB))
 	cleanup, cleanupErr := entity.CleanupStagedDirectories(db, pathHelper.Root, pathHelper.Users)
@@ -329,7 +329,7 @@ func initializeClients(
 		if closeErr := db.Close(); closeErr != nil {
 			startupErr = errors.Join(startupErr, fmt.Errorf("[db] close after startup failure: %w", closeErr))
 		}
-		return nil, nil, nil, nil, startupErr
+		return nil, nil, nil, startupErr
 	}
 	twitter.EnableRateLimit(client)
 	if enableRequestCounting {
@@ -345,21 +345,24 @@ func initializeClients(
 	}
 	log.Debugf("[startup] Additional cookies loaded count=%d", len(cookies))
 
-	twitterCookies := make([]twitter.AccountCookie, len(cookies))
-	for i, c := range cookies {
-		twitterCookies[i] = twitter.AccountCookie{AuthToken: c.AuthToken, Ct0: c.Ct0}
+	twitterCookies := make([]twitter.AccountCookie, 0, len(cookies))
+	for _, c := range cookies {
+		if c == nil {
+			continue
+		}
+		twitterCookies = append(twitterCookies, twitter.AccountCookie{AuthToken: c.AuthToken, Ct0: c.Ct0})
 	}
 
 	batchOpts := twitter.BatchLoginOptions{Debug: enableRequestCounting}
 	additional := twitter.BatchLogin(ctx, batchOpts, twitterCookies, screenName)
 
-	return client, additional, pathHelper, db, nil
+	return client, additional, db, nil
 }
 
 func runServer(conf *config.Config, appRootPath string, port int, loginOpts twitter.LoginOptions, logWriter io.Closer, logHub *consolelog.Hub, cliLogWriter io.Writer) error {
 	ctx := context.Background()
 
-	client, additional, _, db, err := initializeClients(ctx, conf, appRootPath, loginOpts, false)
+	client, additional, db, err := initializeClients(ctx, conf, appRootPath, loginOpts, false)
 	if err != nil {
 		return err
 	}

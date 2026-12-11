@@ -40,7 +40,6 @@ type Server struct {
 	taskManager       *TaskManager
 	downloadService   service.DownloadService
 	downloadQueue     *DownloadQueue
-	logWriter         io.Closer
 	logHub            *consolelog.Hub
 	bindAddress       string
 	httpServer        *http.Server
@@ -83,7 +82,6 @@ func NewServerWithConsoleLogHub(client *resty.Client, additionalClients []*resty
 		db:                db,
 		config:            config,
 		appRootPath:       appRootPath,
-		logWriter:         logWriter,
 		logHub:            logHub,
 		taskManager:       NewTaskManager(eventBus),
 		shutdownDone:      make(chan struct{}),
@@ -206,9 +204,6 @@ func (s *Server) EventBus() *EventBus { return s.eventBus }
 
 // LogHub 返回控制台日志 Hub（用于 bot 集成）
 func (s *Server) LogHub() *consolelog.Hub { return s.logHub }
-
-// DownloadService 返回下载服务（用于 bot 集成）
-func (s *Server) DownloadService() service.DownloadService { return s.downloadService }
 
 func (s *Server) buildHandler() http.Handler {
 	mux := http.NewServeMux()

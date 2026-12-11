@@ -18,7 +18,7 @@ import (
 // 使调用方能把拒绝的任务转为终态而非永久 queued。
 func TestDownloadQueueEnqueueAfterCloseReturnsError(t *testing.T) {
 	queue := &DownloadQueue{
-		detached: make(map[string]*detachedRun),
+		detached: make(map[string]struct{}),
 	}
 	queue.mu.Lock()
 	queue.closed = true
@@ -38,7 +38,7 @@ func TestEnqueueTaskRejectsWhenQueueClosed(t *testing.T) {
 	server, db := createTestServer(t)
 	defer db.Close()
 	// 注入无 worker 的 closed 队列：Enqueue 在 closed 时直接拒绝，无需 worker。
-	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]*detachedRun)}
+	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]struct{})}
 
 	task := server.taskManager.CreateTask(TaskTypeUserDownload, &UserDownloadTaskData{ScreenName: "someone"})
 	err := server.EnqueueTask(task)
@@ -55,7 +55,7 @@ func TestEnqueueTaskRejectsWhenQueueClosed(t *testing.T) {
 func TestBuildAndEnqueueTaskWrites503WhenQueueClosed(t *testing.T) {
 	server, db := createTestServer(t)
 	defer db.Close()
-	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]*detachedRun)}
+	server.downloadQueue = &DownloadQueue{closed: true, detached: make(map[string]struct{})}
 
 	task := server.taskManager.CreateTask(TaskTypeUserDownload, &UserDownloadTaskData{ScreenName: "someone"})
 
@@ -75,7 +75,7 @@ func TestBuildAndEnqueueTaskMarksMapperFailureFailed(t *testing.T) {
 	defer db.Close()
 	// A non-nil queue makes EnqueueTask reach the mapper before admission. No
 	// worker is necessary because the unsupported task fails during mapping.
-	server.downloadQueue = &DownloadQueue{detached: make(map[string]*detachedRun)}
+	server.downloadQueue = &DownloadQueue{detached: make(map[string]struct{})}
 
 	task := server.taskManager.CreateTask(TaskType("unsupported"), nil)
 	w := &stubResponseWriter{header: make(map[string][]string)}

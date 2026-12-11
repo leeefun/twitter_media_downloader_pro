@@ -159,9 +159,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	if token != apiKey {
 		s.authRateLimit.Fail(clientAddr)
 		log.Warnf("[auth] Login rejected ip=%s reason=api_key_mismatch", clientAddr)
-		if token != "" {
-			log.Debugf("[auth] Rejected token fingerprint=%s", logging.MaskSecret(token))
-		}
+		log.Debugf("[auth] Rejected token fingerprint=%s", logging.MaskSecret(token))
 		s.writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}

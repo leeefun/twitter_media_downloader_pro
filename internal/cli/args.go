@@ -98,14 +98,6 @@ func addPathArg(paths *[]string, flagName, str string) error {
 	return nil
 }
 
-func pathArgsString(paths []string) string {
-	return strings.Join(paths, ",")
-}
-
-func pathArgsPaths(paths []string) []string {
-	return paths
-}
-
 // JsonFilePathsArgs 第三方工具JSON文件路径参数（-jsonfile）
 type JsonFilePathsArgs struct {
 	Paths []string
@@ -116,11 +108,11 @@ func (j *JsonFilePathsArgs) Set(str string) error {
 }
 
 func (j *JsonFilePathsArgs) String() string {
-	return pathArgsString(j.Paths)
+	return strings.Join(j.Paths, ",")
 }
 
 func (j *JsonFilePathsArgs) GetPaths() []string {
-	return pathArgsPaths(j.Paths)
+	return j.Paths
 }
 
 // JsonFolderPathArgs TMD loongtweet文件夹路径参数（-jsonfolder）
@@ -133,11 +125,11 @@ func (j *JsonFolderPathArgs) Set(str string) error {
 }
 
 func (j *JsonFolderPathArgs) String() string {
-	return pathArgsString(j.Paths)
+	return strings.Join(j.Paths, ",")
 }
 
 func (j *JsonFolderPathArgs) GetPaths() []string {
-	return pathArgsPaths(j.Paths)
+	return j.Paths
 }
 
 // CLIConfig CLI 配置

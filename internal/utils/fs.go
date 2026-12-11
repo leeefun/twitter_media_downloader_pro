@@ -74,7 +74,7 @@ func WinFileNameWithMaxLen(name string, maxLen int) string {
 	}
 	result := sanitizeFileNameCore(name, maxLen)
 	result = strings.TrimRight(result, " .")
-	if isWindowsReservedFileName(result) {
+	if IsWindowsReservedFileName(result) {
 		result = "_" + result
 	}
 	result = TruncateUTF8(result, maxLen)
@@ -141,10 +141,6 @@ func TruncateUTF8(value string, maxLen int) string {
 		end--
 	}
 	return value[:end]
-}
-
-func isWindowsReservedFileName(name string) bool {
-	return IsWindowsReservedFileName(name)
 }
 
 // IsWindowsReservedFileName reports whether name would collide with a Windows
@@ -273,5 +269,20 @@ func GetExtFromUrl(u string) (string, error) {
 	}
 	// 使用 path.Ext 而不是 filepath.Ext，因为 URL path 总是使用正斜杠
 	// filepath.Ext 在 Windows 上会使用反斜杠作为分隔符，导致无法正确提取扩展名
-	return path.Ext(pu.Path), nil
+	if ext := path.Ext(pu.Path); ext != "" {
+		return ext, nil
+	}
+	if format := strings.TrimSpace(pu.Query().Get("format")); format != "" && len(format) <= 10 {
+		valid := true
+		for _, r := range format {
+			if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			return "." + strings.ToLower(format), nil
+		}
+	}
+	return "", nil
 }

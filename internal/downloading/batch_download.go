@@ -331,7 +331,7 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 			return
 		}
 
-		cli := twitter.SelectClientMFQ(ctx, client, additional, user, "/i/api/graphql/MOLbHrtk8Ovu7DUNOLcXiA/UserMedia")
+		cli := twitter.SelectClientMFQ(ctx, client, additional, user, twitter.UserMediaPath())
 		log.Debugf("[batch] User media selected user=%q account=%s", user.Title(), clientAccountForLog(cli))
 		if ctx.Err() != nil {
 			userEntityHeap.Push(ent)
@@ -362,16 +362,14 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 		}
 		var apiErr *twitter.TwitterApiError
 		if errors.As(err, &apiErr) {
-			switch apiErr.Code {
-			case twitter.ErrExceedPostLimit:
-				twitter.SetClientError(cli, fmt.Errorf("reached the limit for seeing posts today"))
-				if !sleepContext(ctx, time.Second) {
-					return
-				}
-				userEntityHeap.Push(ent)
-				return
-			case twitter.ErrAccountLocked:
-				twitter.SetClientError(cli, fmt.Errorf("account is locked"))
+			var clientErr error
+			if apiErr.Code == twitter.ErrExceedPostLimit {
+				clientErr = fmt.Errorf("reached the limit for seeing posts today")
+			} else if twitter.IsFatalAccountError(apiErr.Code) {
+				clientErr = apiErr
+			}
+			if clientErr != nil {
+				twitter.SetClientError(cli, clientErr)
 				if !sleepContext(ctx, time.Second) {
 					return
 				}

@@ -10,14 +10,27 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-const (
-	timelineTweet = iota
-	timelineUser
-)
+func fallbackInstructionPath(path string) string {
+	switch path {
+	case "data.user.result.timeline_v2.timeline.instructions":
+		return "data.user.result.timeline.timeline.instructions"
+	case "data.user.result.timeline.timeline.instructions":
+		return "data.user.result.timeline_v2.timeline.instructions"
+	default:
+		return ""
+	}
+}
 
 func getInstructions(resp []byte, path string) (gjson.Result, error) {
 	inst := gjson.GetBytes(resp, path)
-	if !inst.Exists() {
+	if !inst.Exists() || !inst.IsArray() {
+		if alt := fallbackInstructionPath(path); alt != "" {
+			if altInst := gjson.GetBytes(resp, alt); altInst.Exists() && altInst.IsArray() {
+				inst = altInst
+			}
+		}
+	}
+	if !inst.Exists() || !inst.IsArray() {
 		typeName := gjson.GetBytes(resp, "data.user.result.__typename").String()
 		if typeName != "" && typeName != "User" {
 			return gjson.Result{}, fmt.Errorf("user unavailable: __typename is %s", typeName)
@@ -46,23 +59,18 @@ func getModuleItems(instructions gjson.Result) gjson.Result {
 	return gjson.Result{}
 }
 
-func getNextCursorSafe(entries gjson.Result) (string, error) {
+func getNextCursorSafe(entries gjson.Result) string {
 	if !entries.Exists() || !entries.IsArray() {
-		return "", nil
+		return ""
 	}
 	array := entries.Array()
-	if len(array) == 0 {
-		return "", nil
-	}
-
 	for i := len(array) - 1; i >= 0; i-- {
 		if array[i].Get("content.entryType").String() == "TimelineTimelineCursor" &&
 			array[i].Get("content.cursorType").String() == "Bottom" {
-			return array[i].Get("content.value").String(), nil
+			return array[i].Get("content.value").String()
 		}
 	}
-
-	return "", nil
+	return ""
 }
 
 func getItemContentFromModuleItem(moduleItem gjson.Result) (gjson.Result, error) {
@@ -82,17 +90,6 @@ func getItemContentsFromEntry(entry gjson.Result) ([]gjson.Result, error) {
 		return []gjson.Result{content.Get("itemContent")}, nil
 	default:
 		return nil, fmt.Errorf("invalid entry: %s", entry.String())
-	}
-}
-
-func getResults(itemContent gjson.Result, itemType int) (gjson.Result, error) {
-	switch itemType {
-	case timelineTweet:
-		return itemContent.Get("tweet_results"), nil
-	case timelineUser:
-		return itemContent.Get("user_results"), nil
-	default:
-		return gjson.Result{}, fmt.Errorf("invalid itemContent: %s", itemContent.String())
 	}
 }
 
@@ -156,15 +153,12 @@ func getTimelineItemContents(ctx context.Context, api timelineApi, client *resty
 			itemContents = append(itemContents, content)
 		}
 	}
-	cursor, err := getNextCursorSafe(entries)
-	if err != nil {
-		return nil, "", err
-	}
-	return itemContents, cursor, nil
+	return itemContents, getNextCursorSafe(entries), nil
 }
 
 func getTimelineItemContentsTillEnd(ctx context.Context, api timelineApi, client *resty.Client, instPath string) ([]gjson.Result, error) {
 	res := make([]gjson.Result, 0)
+	seenCursors := make(map[string]struct{})
 
 	for {
 		page, next, err := getTimelineItemContents(ctx, api, client, instPath)
@@ -177,6 +171,13 @@ func getTimelineItemContentsTillEnd(ctx context.Context, api timelineApi, client
 		}
 
 		res = append(res, page...)
+		if next == "" {
+			break
+		}
+		if _, seen := seenCursors[next]; seen {
+			break
+		}
+		seenCursors[next] = struct{}{}
 		api.SetCursor(next)
 	}
 

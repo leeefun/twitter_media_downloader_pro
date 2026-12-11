@@ -23,7 +23,6 @@ const (
 	MinFileNameLen         = 50
 	MaxFileNameLen         = 245
 	MaxDownloadRoutine     = 100
-	MinUserFetchConcurrent = 1
 	MaxUserFetchConcurrent = 35
 )
 
@@ -212,7 +211,7 @@ func GetFieldDefs() []FieldDef {
 				if err != nil {
 					return fmt.Errorf("invalid number: %w", err)
 				}
-				c.MaxFileNameLen = clampInt(n, MinFileNameLen, MaxFileNameLen)
+				c.MaxFileNameLen = min(max(n, MinFileNameLen), MaxFileNameLen)
 				return nil
 			},
 		},
@@ -360,17 +359,6 @@ func parseIntWithDefault(input string, defaultVal int) (int, error) {
 	return n, nil
 }
 
-// clampInt 将值限制在 [min, max] 范围内
-func clampInt(val, min, max int) int {
-	if val < min {
-		return min
-	}
-	if val > max {
-		return max
-	}
-	return val
-}
-
 func ReadConf(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -439,7 +427,7 @@ func NormalizeLoadedConf(conf *Config) error {
 	conf.MaxDownloadRoutine = normalizeInt(conf.MaxDownloadRoutine, 0, 0, MaxDownloadRoutine)
 
 	// 规范化 MaxUserFetchConcurrent：0 表示"使用默认值"；负数归零；低于下限或高于上限时截断
-	conf.MaxUserFetchConcurrent = normalizeInt(conf.MaxUserFetchConcurrent, 0, MinUserFetchConcurrent, MaxUserFetchConcurrent)
+	conf.MaxUserFetchConcurrent = normalizeInt(conf.MaxUserFetchConcurrent, 0, 0, MaxUserFetchConcurrent)
 
 	// 规范化 MaxFileNameLen：0 表示"使用默认值"；负数归零；低于下限或高于上限时截断
 	conf.MaxFileNameLen = normalizeInt(conf.MaxFileNameLen, 0, MinFileNameLen, MaxFileNameLen)

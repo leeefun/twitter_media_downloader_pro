@@ -110,7 +110,13 @@ func saveLoongTweet(cfg *workerConfig, dir string, tweet *twitter.Tweet, namingO
 				createdAt = t
 			}
 			text = twitter.TweetTextFromResult(&result)
-			screenName = result.Get("core.user_results.result.legacy.screen_name").String()
+			screenName = result.Get("core.user_results.result.core.screen_name").String()
+			if screenName == "" {
+				screenName = result.Get("core.user_results.result.legacy.screen_name").String()
+			}
+			if screenName == "" && tweet.Creator != nil {
+				screenName = tweet.Creator.ScreenName
+			}
 			if screenName == "" {
 				screenName = "unknown"
 			}

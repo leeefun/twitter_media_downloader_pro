@@ -10,7 +10,7 @@ func TestDownloadQueueCloseAndWaitUsesOneTimeoutBudget(t *testing.T) {
 	workerDone := make(chan struct{})
 	queue := &DownloadQueue{
 		workerDone: workerDone,
-		detached:   make(map[string]*detachedRun),
+		detached:   make(map[string]struct{}),
 	}
 	queue.cond = sync.NewCond(&queue.mu)
 	queue.detachedWG.Add(1)

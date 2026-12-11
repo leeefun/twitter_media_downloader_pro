@@ -67,14 +67,7 @@ func taskTargetKeys(task *Task) []targetKey {
 			if name, ok := normalizeTargetScreenName(data.ScreenName); ok {
 				return []targetKey{{scope: targetScopeUser, value: name}}
 			}
-		case *FollowingMarkDownloadedTaskData:
-			return []targetKey{wildcardUserTarget}
-		case *ListMarkDownloadedTaskData:
-			return []targetKey{wildcardUserTarget}
 		}
-		return []targetKey{wildcardUserTarget}
-
-	case TaskTypeFollowingDownload, TaskTypeListDownload, TaskTypeListProfile, TaskTypeJsonFileDownload, TaskTypeJsonFolderDownload:
 		return []targetKey{wildcardUserTarget}
 
 	case TaskTypeBatchDownload:

@@ -21,12 +21,6 @@ type downloadJob struct {
 	keys   []targetKey
 }
 
-type detachedRun struct {
-	taskID    string
-	startedAt time.Time
-	keys      []targetKey
-}
-
 type DownloadQueue struct {
 	server      *Server
 	cancelGrace time.Duration
@@ -35,7 +29,7 @@ type DownloadQueue struct {
 	cond        *sync.Cond
 	pending     []*downloadJob
 	heldTargets map[targetKey]string
-	detached    map[string]*detachedRun
+	detached    map[string]struct{}
 	closed      bool
 
 	workerDone chan struct{}
@@ -48,7 +42,7 @@ func NewDownloadQueue(server *Server) *DownloadQueue {
 		cancelGrace: downloadCancelGrace,
 		pending:     make([]*downloadJob, 0),
 		heldTargets: make(map[targetKey]string),
-		detached:    make(map[string]*detachedRun),
+		detached:    make(map[string]struct{}),
 		workerDone:  make(chan struct{}),
 	}
 	q.cond = sync.NewCond(&q.mu)
@@ -242,11 +236,7 @@ func (q *DownloadQueue) finishJob(job *downloadJob, err error) {
 
 func (q *DownloadQueue) detachJob(job *downloadJob, done <-chan error) {
 	q.mu.Lock()
-	q.detached[job.taskID] = &detachedRun{
-		taskID:    job.taskID,
-		startedAt: time.Now(),
-		keys:      append([]targetKey(nil), job.keys...),
-	}
+	q.detached[job.taskID] = struct{}{}
 	q.mu.Unlock()
 	logQueueDetached(job.taskID, q.cancelGrace)
 

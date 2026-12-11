@@ -6,6 +6,7 @@ import (
 	"hash/fnv"
 	"math/rand"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -237,7 +238,7 @@ func (sc *Scheduler) Reload() error {
 	sc.lifecycleMu.Lock()
 	log.Debug("[scheduler] Reload lock acquired")
 
-	wasStarted := sc.isRunningLockedLifecycle()
+	wasStarted := sc.IsRunning()
 	log.Debugf("[scheduler] Reload stopping was_started=%t", wasStarted)
 
 	if wasStarted && sc.stopLocked() {
@@ -277,12 +278,6 @@ func (sc *Scheduler) Reload() error {
 // 调度器 goroutine 内同步调用，若这里等 lifecycleMu，回调里调用 IsRunning
 // 会和持有该锁等待 wg 的 Stop 互等死锁。
 func (sc *Scheduler) IsRunning() bool {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
-	return sc.started
-}
-
-func (sc *Scheduler) isRunningLockedLifecycle() bool {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	return sc.started
@@ -676,19 +671,10 @@ func cloneStatus(status ScheduleStatus) ScheduleStatus {
 	status.NextRunAt = cloneTimePtr(status.NextRunAt)
 	// 条目里的切片与调度器内部共享底层数组；快照必须独立，调用方改写
 	// 快照（例如 API 层复用请求体）才不会污染调度器状态。
-	status.Entry.Users = cloneStrings(status.Entry.Users)
-	status.Entry.Lists = cloneStrings(status.Entry.Lists)
-	status.Entry.FollowingNames = cloneStrings(status.Entry.FollowingNames)
+	status.Entry.Users = slices.Clone(status.Entry.Users)
+	status.Entry.Lists = slices.Clone(status.Entry.Lists)
+	status.Entry.FollowingNames = slices.Clone(status.Entry.FollowingNames)
 	return status
-}
-
-func cloneStrings(values []string) []string {
-	if values == nil {
-		return nil
-	}
-	cloned := make([]string, len(values))
-	copy(cloned, values)
-	return cloned
 }
 
 func cloneTimePtr(value *time.Time) *time.Time {
@@ -761,9 +747,6 @@ func ParseSchedule(raw string) (*ParsedSchedule, error) {
 			}
 			times = append(times, t)
 		}
-		if len(times) == 0 {
-			return nil, fmt.Errorf("no daily times specified")
-		}
 		// 重复时间（例如 daily:07:00,07:00）只会在同一天触发一次，
 		// 保留首次出现的顺序并去掉重复项，避免展示与状态里出现两条相同时间。
 		unique := make([]time.Time, 0, len(times))
@@ -808,9 +791,6 @@ func FormatScheduleDisplay(parsed *ParsedSchedule, raw string) string {
 		h := int(interval/time.Hour) % 24
 		m := int(interval/time.Minute) % 60
 		rest := interval - time.Duration(d)*24*time.Hour - time.Duration(h)*time.Hour - time.Duration(m)*time.Minute
-		if d == 1 && h == 0 && m == 0 && rest == 0 {
-			return "每 24 小时"
-		}
 		parts := make([]string, 0, 4)
 		if d > 0 {
 			if d == 1 && h == 0 && m == 0 {

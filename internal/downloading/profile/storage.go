@@ -40,20 +40,7 @@ func (fsm *FileStorageManager) EnsureDirectory(userTitle string) (string, error)
 }
 
 func (fsm *FileStorageManager) GetFilePath(userTitle string, fileType FileType) string {
-	profilePath := fsm.getUserProfilePath(userTitle)
-
-	switch fileType {
-	case FileTypeAvatar:
-		return filepath.Join(profilePath, "avatar.jpg")
-	case FileTypeBanner:
-		return filepath.Join(profilePath, "banner.jpg")
-	case FileTypeDescription:
-		return filepath.Join(profilePath, "description.txt")
-	case FileTypeProfile:
-		return filepath.Join(profilePath, "profile.json")
-	default:
-		return filepath.Join(profilePath, string(fileType))
-	}
+	return fsm.GetFilePathWithExt(userTitle, fileType, ".jpg")
 }
 
 func (fsm *FileStorageManager) GetFilePathWithExt(userTitle string, fileType FileType, ext string) string {
@@ -61,12 +48,14 @@ func (fsm *FileStorageManager) GetFilePathWithExt(userTitle string, fileType Fil
 
 	switch fileType {
 	case FileTypeAvatar:
-		filename := "avatar" + ext
-		return filepath.Join(profilePath, filename)
+		return filepath.Join(profilePath, "avatar"+ext)
 	case FileTypeBanner:
-		filename := "banner" + ext
-		return filepath.Join(profilePath, filename)
+		return filepath.Join(profilePath, "banner"+ext)
+	case FileTypeDescription:
+		return filepath.Join(profilePath, "description.txt")
+	case FileTypeProfile:
+		return filepath.Join(profilePath, "profile.json")
 	default:
-		return fsm.GetFilePath(userTitle, fileType)
+		return filepath.Join(profilePath, string(fileType))
 	}
 }

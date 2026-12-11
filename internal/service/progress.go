@@ -77,8 +77,6 @@ func (l *LogReporter) OnProgress(taskID string, p Progress) {
 		l.logger("[task] Progress stage=syncing current=%q", p.Current)
 	case "marking":
 		l.logger("[task] Progress stage=marking current=%q", p.Current)
-	case "preparing":
-		l.logger("[task] Progress stage=preparing")
 	default:
 		l.logger("[task] Progress stage=%s current=%q", p.Stage, p.Current)
 	}

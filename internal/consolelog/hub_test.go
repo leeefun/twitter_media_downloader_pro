@@ -150,7 +150,7 @@ func TestLogSubscriberConcurrentOverflowAndCloseCompletes(t *testing.T) {
 	for range iterations {
 		subscriber := newLogSubscriber()
 		for range subscriberBuffer {
-			require.Equal(t, logSendQueued, subscriber.send("queued"))
+			require.False(t, subscriber.send("queued"))
 		}
 
 		go func() {

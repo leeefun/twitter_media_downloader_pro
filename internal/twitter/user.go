@@ -46,13 +46,14 @@ func GetUserByScreenName(ctx context.Context, master *resty.Client, additional [
 	if cli == nil {
 		return nil, 0, fmt.Errorf("failed to get user [%s]: no available client", screenName)
 	}
-	log.Debugf("[twitter] User lookup screen_name=@%s account=%s", strings.TrimPrefix(screenName, "@"), clientNameForLog(cli))
-	u := makeUrl(&userByScreenName{screenName: screenName})
+	cleanName := strings.TrimPrefix(strings.TrimSpace(screenName), "@")
+	log.Debugf("[twitter] User lookup screen_name=@%s account=%s", cleanName, clientNameForLog(cli))
+	u := makeUrl(&userByScreenName{screenName: cleanName})
 	r, uid, err := getUser(ctx, cli, u)
 	if err != nil {
 		// 注意：通过 screen_name 查询时，UserUnavailable 响应不包含 rest_id
 		// 所以 uid 可能为 0，调用方需要检查
-		return nil, uid, fmt.Errorf("failed to get user [%s]: %v", screenName, err)
+		return nil, uid, fmt.Errorf("failed to get user [%s]: %w", cleanName, err)
 	}
 	return r, uid, err
 }
@@ -88,24 +89,53 @@ func parseUserResults(user_results *gjson.Result) (*User, uint64, error) {
 		return nil, 0, fmt.Errorf("user unavaiable")
 	}
 	legacy := result.Get("legacy")
+	core := result.Get("core")
+	rel := result.Get("relationship_perspectives")
 
 	restId := result.Get("rest_id")
 	friends_count := legacy.Get("friends_count")
-	name := legacy.Get("name")
-	screen_name := legacy.Get("screen_name")
-	protected := legacy.Get("protected").Exists() && legacy.Get("protected").Bool()
+
+	name := core.Get("name")
+	if !name.Exists() || name.String() == "" {
+		name = legacy.Get("name")
+	}
+	screen_name := core.Get("screen_name")
+	if !screen_name.Exists() || screen_name.String() == "" {
+		screen_name = legacy.Get("screen_name")
+	}
+
+	isBool := func(r gjson.Result) bool {
+		return r.Type == gjson.True || r.Type == gjson.False
+	}
+
+	protected := false
+	if p := result.Get("privacy.protected"); isBool(p) {
+		protected = p.Bool()
+	} else if p := legacy.Get("protected"); isBool(p) {
+		protected = p.Bool()
+	}
+
 	media_count := legacy.Get("media_count")
-	muting := legacy.Get("muting")
-	blocking := legacy.Get("blocking")
+
+	muting := rel.Get("muting")
+	if !isBool(muting) {
+		muting = legacy.Get("muting")
+	}
+	blocking := rel.Get("blocking")
+	if !isBool(blocking) {
+		blocking = legacy.Get("blocking")
+	}
 
 	usr := User{}
-	if foll := legacy.Get("following"); foll.Exists() {
-		if foll.Bool() {
-			usr.Followstate = FS_FOLLOWING
-		} else {
-			usr.Followstate = FS_UNFOLLOW
-		}
-	} else if legacy.Get("follow_request_sent").Exists() {
+	followingVal := false
+	if foll := rel.Get("following"); isBool(foll) {
+		followingVal = foll.Bool()
+	} else if foll := legacy.Get("following"); isBool(foll) {
+		followingVal = foll.Bool()
+	}
+	if followingVal {
+		usr.Followstate = FS_FOLLOWING
+	} else if rel.Get("follow_request_sent").Bool() || legacy.Get("follow_request_sent").Bool() {
 		usr.Followstate = FS_REQUESTED
 	} else {
 		usr.Followstate = FS_UNFOLLOW
@@ -137,16 +167,18 @@ func parseUserResults(user_results *gjson.Result) (*User, uint64, error) {
 	if desc := legacy.Get("description"); desc.Exists() {
 		usr.Description = html.UnescapeString(desc.String())
 	}
-	if loc := legacy.Get("location"); loc.Exists() {
+	if loc := result.Get("location.location"); loc.Exists() && loc.String() != "" {
+		usr.Location = html.UnescapeString(loc.String())
+	} else if loc := legacy.Get("location"); loc.Exists() {
 		usr.Location = html.UnescapeString(loc.String())
 	}
 	if url := legacy.Get("url"); url.Exists() {
 		usr.URL = url.String()
 	}
-	if verified := legacy.Get("verified"); verified.Exists() {
-		usr.Verified = verified.Bool()
-	}
-	if created := legacy.Get("created_at"); created.Exists() {
+	usr.Verified = legacy.Get("verified").Bool() || result.Get("is_blue_verified").Bool()
+	if created := core.Get("created_at"); created.Exists() && created.String() != "" {
+		usr.CreatedAt = created.String()
+	} else if created := legacy.Get("created_at"); created.Exists() {
 		usr.CreatedAt = created.String()
 	}
 
@@ -160,11 +192,7 @@ func (u *User) IsVisiable() bool {
 func itemContentsToTweets(itemContents []gjson.Result) []*Tweet {
 	res := make([]*Tweet, 0, len(itemContents))
 	for _, itemContent := range itemContents {
-		tweetResults, err := getResults(itemContent, timelineTweet)
-		if err != nil {
-			log.Debugf("[twitter] Timeline tweet result parse failed error=%q", errorForLog(err))
-			continue
-		}
+		tweetResults := itemContent.Get("tweet_results")
 		tw, err := parseTweetResults(&tweetResults)
 		if err != nil {
 			log.Debugf("[twitter] Tweet parse failed error=%q", errorForLog(err))
@@ -178,10 +206,6 @@ func itemContentsToTweets(itemContents []gjson.Result) []*Tweet {
 }
 
 func (u *User) getMediasOnePage(ctx context.Context, api *userMedia, client *resty.Client) ([]*Tweet, string, error) {
-	if !u.IsVisiable() {
-		return nil, "", nil
-	}
-
 	itemContents, next, err := getTimelineItemContents(ctx, api, client, "data.user.result.timeline_v2.timeline.instructions")
 	return itemContentsToTweets(itemContents), next, err
 }
@@ -244,6 +268,7 @@ func (u *User) GetMedias(ctx context.Context, client *resty.Client, timeRange *u
 
 	log.Debugf("[twitter] UserMedia start user=%s account=%s timerange=%t", u.ScreenName, clientNameForLog(client), timeRange != nil)
 
+	seenCursors := make(map[string]struct{})
 	for {
 		currentTweets, next, err := u.getMediasOnePage(ctx, &api, client)
 		if err != nil {
@@ -255,10 +280,21 @@ func (u *User) GetMedias(ctx context.Context, client *resty.Client, timeRange *u
 			break // empty page
 		}
 
-		api.SetCursor(next)
+		stopAfterPage := false
+		if next == "" {
+			stopAfterPage = true
+		} else if _, seen := seenCursors[next]; seen {
+			stopAfterPage = true
+		} else {
+			seenCursors[next] = struct{}{}
+			api.SetCursor(next)
+		}
 
 		if timeRange == nil {
 			results = append(results, currentTweets...)
+			if stopAfterPage {
+				break
+			}
 			continue
 		}
 
@@ -266,7 +302,7 @@ func (u *User) GetMedias(ctx context.Context, client *resty.Client, timeRange *u
 		cutMin, cutMax, currentTweets := filterTweetsByTimeRange(currentTweets, minTime, maxTime)
 		results = append(results, currentTweets...)
 
-		if cutMin {
+		if cutMin || stopAfterPage {
 			break
 		}
 		if cutMax && len(currentTweets) != 0 {

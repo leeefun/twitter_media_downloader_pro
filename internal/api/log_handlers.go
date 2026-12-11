@@ -258,8 +258,7 @@ func matchLogLevel(line, level string) bool {
 	level = normalizeLogLevel(level)
 	if level == "" {
 		// 空串 / all / 未知级别：不过滤
-		raw := strings.ToLower(strings.TrimSpace(level))
-		return raw == "" || raw == "all"
+		return true
 	}
 	got := parseLogLevel(line)
 	if got == "" {

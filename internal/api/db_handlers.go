@@ -291,13 +291,13 @@ func (s *Server) handleDBLists(w http.ResponseWriter, r *http.Request) {
 		args = append(args, searchArgs...)
 	}
 
-	if ownerID := r.URL.Query().Get("ownerId"); ownerID != "" {
-		ownerUID, err := strconv.ParseUint(ownerID, 10, 64)
-		if err != nil {
-			logDBInvalidInput("ownerId", ownerID, err)
-			s.writeError(w, http.StatusBadRequest, "Invalid owner ID")
-			return
-		}
+	ownerUID, hasOwnerID, err := optionalUint64Query(r, "ownerId")
+	if err != nil {
+		logDBInvalidInput("ownerId", r.URL.Query().Get("ownerId"), err)
+		s.writeError(w, http.StatusBadRequest, "Invalid owner ID")
+		return
+	}
+	if hasOwnerID {
 		whereConditions = append(whereConditions, "owner_user_id = ?")
 		args = append(args, ownerUID)
 	}
@@ -925,11 +925,6 @@ func (s *Server) handleDBUserLinkUpdate(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	if err := database.UpdateUserLink(s.db, link.Id, link.Name); err != nil {
-		s.dbWriteError(w, err, "UpdateUserLink")
-		return
-	}
-
 	lstEntName := s.getListEntityName(int(link.ParentLstEntityId))
 
 	s.writeResourceJSON(w, dbUserLinkToItem(link, lstEntName))
@@ -1103,27 +1098,17 @@ func (s *Server) handleDBLstEntitiesByListID(w http.ResponseWriter, r *http.Requ
 
 // handleDBStats 返回各表记录数
 func (s *Server) handleDBStats(w http.ResponseWriter, _ *http.Request) {
-	tables := []struct {
-		Name  string
-		Field string `json:"field"`
-	}{
-		{"users", "users"},
-		{"lsts", "lists"},
-		{"user_entities", "user_entities"},
-		{"lst_entities", "lst_entities"},
-		{"user_links", "user_links"},
-		{"user_previous_names", "user_previous_names"},
-	}
+	tables := []string{"users", "lsts", "user_entities", "lst_entities", "user_links", "user_previous_names"}
 
 	stats := make(map[string]int, len(tables))
-	for _, t := range tables {
-		count, err := database.Count(s.db, t.Name, nil)
+	for _, table := range tables {
+		count, err := database.Count(s.db, table, nil)
 		if err != nil {
-			log.Errorf("[db] Count failed table=%s error=%q", t.Name, err.Error())
+			log.Errorf("[db] Count failed table=%s error=%q", table, err.Error())
 			s.writeError(w, http.StatusInternalServerError, "Database query failed")
 			return
 		}
-		stats[t.Name] = count
+		stats[table] = count
 	}
 
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(stats))

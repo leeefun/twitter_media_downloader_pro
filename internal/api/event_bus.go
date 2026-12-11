@@ -43,37 +43,29 @@ func newEventSubscriber() *eventSubscriber {
 	return sub
 }
 
-type eventSendResult int
-
-const (
-	eventSendQueued eventSendResult = iota
-	eventSendClosed
-	eventSendOverflow
-)
-
-func (s *eventSubscriber) send(evt SSEEvent) eventSendResult {
+func (s *eventSubscriber) send(evt SSEEvent) (overflowed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.closed {
-		return eventSendClosed
+		return false
 	}
 
 	if isCoalescedSSEEvent(evt.Event) {
 		s.latest[evt.Event] = evt
 		s.wakeLocked()
-		return eventSendQueued
+		return false
 	}
 
 	if len(s.queue) >= eventBusSubscriberBuffer {
 		s.closed = true
 		s.closeDone()
-		return eventSendOverflow
+		return true
 	}
 
 	s.queue = append(s.queue, evt)
 	s.wakeLocked()
-	return eventSendQueued
+	return false
 }
 
 func (s *eventSubscriber) close() {
@@ -272,8 +264,7 @@ func (b *EventBus) Publish(event string, data interface{}) {
 
 	var overflowed []*eventSubscriber
 	for _, sub := range subscribers {
-		switch sub.send(evt) {
-		case eventSendOverflow:
+		if sub.send(evt) {
 			overflowed = append(overflowed, sub)
 		}
 	}

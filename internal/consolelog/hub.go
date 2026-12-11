@@ -76,28 +76,20 @@ func newLogSubscriber() *logSubscriber {
 	}
 }
 
-type logSendResult int
-
-const (
-	logSendQueued logSendResult = iota
-	logSendClosed
-	logSendOverflow
-)
-
-func (s *logSubscriber) send(line string) logSendResult {
+func (s *logSubscriber) send(line string) (overflowed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.closed {
-		return logSendClosed
+		return false
 	}
 	select {
 	case s.ch <- line:
-		return logSendQueued
+		return false
 	default:
 		s.closed = true
 		close(s.ch)
-		return logSendOverflow
+		return true
 	}
 }
 
@@ -183,8 +175,7 @@ func (h *Hub) Add(line string) {
 
 	var overflowed []*logSubscriber
 	for _, sub := range subscribers {
-		switch sub.send(line) {
-		case logSendOverflow:
+		if sub.send(line) {
 			overflowed = append(overflowed, sub)
 		}
 	}

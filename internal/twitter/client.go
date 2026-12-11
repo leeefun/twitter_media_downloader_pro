@@ -32,8 +32,18 @@ var additionalClientCursor atomic.Uint64
 
 const defaultClientCooldown = 60 * time.Second
 
+const defaultBrowserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 func SetClientAuth(client *resty.Client, authToken string, ct0 string) {
 	client.SetAuthToken(bearer)
+	// Replace existing auth_token/ct0 cookies cleanly to avoid duplicates on re-auth
+	filtered := make([]*http.Cookie, 0, len(client.Cookies)+2)
+	for _, ck := range client.Cookies {
+		if ck != nil && ck.Name != "auth_token" && ck.Name != "ct0" {
+			filtered = append(filtered, ck)
+		}
+	}
+	client.Cookies = filtered
 	client.SetCookie(&http.Cookie{
 		Name:   "auth_token",
 		Value:  authToken,
@@ -46,17 +56,24 @@ func SetClientAuth(client *resty.Client, authToken string, ct0 string) {
 		Domain: ".x.com",
 		Path:   "/",
 	})
-	client.SetHeader("X-Csrf-Token", ct0)
+	client.SetHeaders(map[string]string{
+		"User-Agent":                defaultBrowserUserAgent,
+		"Accept":                    "*/*",
+		"Accept-Language":           "en-US,en;q=0.9",
+		"Referer":                   HOST + "/",
+		"X-Twitter-Active-User":     "yes",
+		"X-Twitter-Auth-Type":       "OAuth2Session",
+		"X-Twitter-Client-Language": "en",
+		"X-Csrf-Token":              ct0,
+	})
 }
 
 // LoginOptions 登录选项
 type LoginOptions struct {
 }
 
-// LoginWithOptions 使用选项登录Twitter
-func LoginWithOptions(ctx context.Context, authToken string, ct0 string, opts LoginOptions) (*resty.Client, string, error) {
+func newConfiguredClient(authToken string, ct0 string) *resty.Client {
 	client := resty.New()
-
 	// 鉴权
 	SetClientAuth(client, authToken, ct0)
 
@@ -74,9 +91,15 @@ func LoginWithOptions(ctx context.Context, authToken string, ct0 string, opts Lo
 			setClientCooldown(c, parseRetryAfter(r.Header().Get("Retry-After")))
 		}
 		if err := CheckApiResp(r.Body()); err != nil {
+			if apiErr, ok := err.(*TwitterApiError); ok && IsFatalAccountError(apiErr.Code) {
+				SetClientError(c, apiErr)
+			}
 			return err
 		}
 		if err := utils.CheckRespStatus(r); err != nil {
+			if r.StatusCode() == http.StatusUnauthorized {
+				SetClientError(c, err)
+			}
 			return err
 		}
 		return nil
@@ -132,19 +155,8 @@ func LoginWithOptions(ctx context.Context, authToken string, ct0 string, opts Lo
 		if r.StatusCode() >= 500 && r.StatusCode() < 600 {
 			return true
 		}
-		// HTTP 429 速率限制
-		v, ok := err.(*utils.HttpStatusError)
-		if !ok || v.Code != 429 {
-			return false
-		}
-		if r.Request == nil || r.Request.RawRequest == nil || r.Request.RawRequest.Host != "x.com" {
-			return false
-		}
-		// Cloudflare 1015 是风控/限流，快速重试只会加重封锁，交给冷却熔断处理。
-		if strings.Contains(strings.ToLower(string(r.Body())), "error code: 1015") {
-			return false
-		}
-		return true
+		// HTTP 429 已在 OnAfterResponse 中触发冷却熔断，不再在同账号上快速重试，交给多账号调度切换。
+		return false
 	})
 
 	client.SetTransport(&http.Transport{
@@ -156,6 +168,12 @@ func LoginWithOptions(ctx context.Context, authToken string, ct0 string, opts Lo
 		Proxy:                 http.ProxyFromEnvironment,
 	})
 	client.SetTimeout(15 * time.Second)
+	return client
+}
+
+// LoginWithOptions 使用选项登录Twitter
+func LoginWithOptions(ctx context.Context, authToken string, ct0 string, opts LoginOptions) (*resty.Client, string, error) {
+	client := newConfiguredClient(authToken, ct0)
 
 	screenName, err := GetSelfScreenName(ctx, client)
 	if err != nil {
@@ -362,10 +380,15 @@ func (rateLimiter *rateLimiter) reset(url *url.URL, resp *resty.Response) {
 	if resp != nil && resp.RawResponse != nil {
 		// 请求成功，或发生了错误/触发了重试条件但有能力更新速率限制
 		rateLimit := makeRateLimit(resp)
-		rateLimiter.limits.Store(path, rateLimit)
 		if rateLimit != nil {
+			rateLimiter.limits.Store(path, rateLimit)
 			log.Debugf("[rate-limit] Updated endpoint=%s remaining=%d limit=%d reset_at=%s", endpointForLog(rateLimit.Url), rateLimit.Remaining, rateLimit.Limit, rateLimit.ResetTime.Format(time.RFC3339))
+		} else if resp.StatusCode() >= 400 {
+			// 错误响应缺少速率限制头时不永久禁用限流，回退到未初始化状态
+			rateLimiter.limits.Delete(path)
+			log.Debugf("[rate-limit] Reset endpoint=%s reason=error_without_headers status=%d", endpointForLog(path), resp.StatusCode())
 		} else {
+			rateLimiter.limits.Store(path, nil)
 			log.Debugf("[rate-limit] Disabled endpoint=%s reason=no_headers", endpointForLog(path))
 		}
 		cond.Broadcast()
@@ -469,13 +492,18 @@ func extractScreenNameFromHome(home []byte) string {
 }
 
 func GetSelfScreenName(ctx context.Context, client *resty.Client) (string, error) {
-	// 首页请求不需要 Bearer token（否则 401），但 auth_token/ct0 Cookie 仍需要
-	client = client.Clone()
-	client.SetAuthToken("")
+	// 首页是 HTML 导航请求：使用独立客户端仅携带 Cookie 与浏览器 UA，
+	// 避免继承 Bearer token、API/CORS 头以及 OnAfterResponse 全局状态钩子。
+	homeClient := resty.New()
+	homeClient.SetCookies(client.Cookies)
+	if client.GetClient() != nil && client.GetClient().Transport != nil {
+		homeClient.SetTransport(client.GetClient().Transport)
+	}
+	homeClient.SetTimeout(15 * time.Second)
 
-	// U-A 是必须的，否则 400
-	req := client.R().SetContext(ctx).SetHeaders(map[string]string{
-		"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+	req := homeClient.R().SetContext(ctx).SetHeaders(map[string]string{
+		"User-Agent": defaultBrowserUserAgent,
+		"Accept":     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 	})
 	resp, err := req.Get("https://x.com/home")
 
@@ -486,6 +514,9 @@ func GetSelfScreenName(ctx context.Context, client *resty.Client) (string, error
 		return "", err
 	}
 	sname := extractScreenNameFromHome(resp.Body())
+	if sname == "" {
+		return "", fmt.Errorf("failed to extract screen_name from x.com/home (cookie may be expired or invalid)")
+	}
 	return sname, nil
 }
 
@@ -571,15 +602,10 @@ func armGlobalCooldownIfIdle(d time.Duration) {
 		globalCooldownMu.Unlock()
 		return
 	}
-	globalCooldownUntil = now.Add(d)
-	globalCooldownMu.Unlock()
-	log.Warnf("[twitter] Global cooldown until=%s dur=%s", globalCooldownUntil.Format(time.RFC3339), d.Round(time.Second))
-}
-
-func setGlobalCooldownUntil(until time.Time) {
-	globalCooldownMu.Lock()
+	until := now.Add(d)
 	globalCooldownUntil = until
 	globalCooldownMu.Unlock()
+	log.Warnf("[twitter] Global cooldown until=%s dur=%s", until.Format(time.RFC3339), d.Round(time.Second))
 }
 
 func waitGlobalCooldown(ctx context.Context) error {
@@ -620,6 +646,10 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 	}
 	// Q3: 受保护用户 → 主账户独占（仅在已知用户信息时生效）
 	if user != nil && user.IsProtected {
+		if GetClientError(master) != nil {
+			log.Warnf("[rate-limit] Master client unavailable for protected user endpoint=%s user=@%s", endpointForLog(path), user.ScreenName)
+			return nil
+		}
 		log.Debugf("[rate-limit] Selected protected-user client endpoint=%s account=%s user=@%s", endpointForLog(path), clientNameForLog(master), user.ScreenName)
 		return master
 	}
