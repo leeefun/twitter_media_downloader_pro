@@ -30,11 +30,17 @@ var globalCooldownMu sync.Mutex
 var globalCooldownUntil time.Time
 var additionalClientCursor atomic.Uint64
 
-const defaultClientCooldown = 60 * time.Second
+var (
+	defaultClientCooldown = 60 * time.Second
+	rateLimitInsurance    = 5 * time.Second
+	maxClientCooldown     = 15 * time.Minute
+)
 
 const defaultBrowserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 func SetClientAuth(client *resty.Client, authToken string, ct0 string) {
+	clientErrors.Delete(client)
+	clientCooldowns.Delete(client)
 	client.SetAuthToken(bearer)
 	// Replace existing auth_token/ct0 cookies cleanly to avoid duplicates on re-auth
 	filtered := make([]*http.Cookie, 0, len(client.Cookies)+2)
@@ -88,11 +94,15 @@ func newConfiguredClient(authToken string, ct0 string) *resty.Client {
 				endpointForLog(r.Request.URL), clientNameForLog(c), r.StatusCode(), r.Header().Get("Retry-After"), logging.RedactSensitiveText(body))
 		}
 		if r.StatusCode() == http.StatusTooManyRequests {
-			setClientCooldown(c, parseRetryAfter(r.Header().Get("Retry-After")))
+			setClientCooldown(c, cooldownFromResponse(r))
 		}
 		if err := CheckApiResp(r.Body()); err != nil {
-			if apiErr, ok := err.(*TwitterApiError); ok && IsFatalAccountError(apiErr.Code) {
-				SetClientError(c, apiErr)
+			if apiErr, ok := err.(*TwitterApiError); ok {
+				if IsFatalAccountError(apiErr.Code) {
+					SetClientError(c, apiErr)
+				} else if apiErr.Code == ErrExceedPostLimit {
+					setClientCooldown(c, cooldownFromResponse(r))
+				}
 			}
 			return err
 		}
@@ -236,7 +246,7 @@ func (rl *xRateLimit) preRequest(ctx context.Context, nonBlocking bool) error {
 			return ErrWouldBlock
 		}
 
-		insurance := 5 * time.Second
+		insurance := rateLimitInsurance
 		wakeAt := rl.ResetTime.Add(insurance)
 		log.Warnf("[rate-limit] Sleeping endpoint=%s wake_at=%s remaining=%d limit=%d", endpointForLog(rl.Url), wakeAt.Format(time.RFC3339), rl.Remaining, rl.Limit)
 
@@ -321,7 +331,7 @@ func (rateLimiter *rateLimiter) check(ctx context.Context, url *url.URL) error {
 	defer cond.L.Unlock()
 
 	lim, loaded := rateLimiter.limits.LoadOrStore(path, &xRateLimit{})
-	limit := lim.(*xRateLimit)
+	limit, _ := lim.(*xRateLimit)
 	if !loaded {
 		// 首次遇见某路径时直接请求初始化它，后续请求等待这次请求使 limit 就绪
 		// 响应中没有速率限制信息：此键赋空，意味不进行速率限制
@@ -343,7 +353,7 @@ func (rateLimiter *rateLimiter) check(ctx context.Context, url *url.URL) error {
 			// 上个请求失败了，从它身上继承初始化速率限制的重任
 			return nil
 		}
-		limit = lim.(*xRateLimit)
+		limit, _ = lim.(*xRateLimit)
 	}
 
 	// limiter 为 nil 意味着不对此路径做速率限制
@@ -372,8 +382,16 @@ func (rateLimiter *rateLimiter) reset(url *url.URL, resp *resty.Response) {
 	if !ok {
 		return
 	}
-	limit := lim.(*xRateLimit)
-	if limit == nil || limit.Ready {
+	limit, _ := lim.(*xRateLimit)
+	if limit != nil && limit.Ready {
+		if resp != nil && resp.RawResponse != nil && resp.StatusCode() == http.StatusTooManyRequests {
+			if rl := makeRateLimit(resp); rl != nil {
+				rl.Remaining = 0
+				rateLimiter.limits.Store(path, rl)
+				log.Debugf("[rate-limit] Exhausted on 429 endpoint=%s reset_at=%s", endpointForLog(rl.Url), rl.ResetTime.Format(time.RFC3339))
+				cond.Broadcast()
+			}
+		}
 		return
 	}
 
@@ -388,7 +406,7 @@ func (rateLimiter *rateLimiter) reset(url *url.URL, resp *resty.Response) {
 			rateLimiter.limits.Delete(path)
 			log.Debugf("[rate-limit] Reset endpoint=%s reason=error_without_headers status=%d", endpointForLog(path), resp.StatusCode())
 		} else {
-			rateLimiter.limits.Store(path, nil)
+			rateLimiter.limits.Store(path, (*xRateLimit)(nil))
 			log.Debugf("[rate-limit] Disabled endpoint=%s reason=no_headers", endpointForLog(path))
 		}
 		cond.Broadcast()
@@ -411,6 +429,63 @@ func (rl *rateLimiter) wouldBlock(path string) bool {
 		}
 	}
 	return false
+}
+
+func (rl *rateLimiter) waitDuration(path string) time.Duration {
+	if rl == nil {
+		return 0
+	}
+	v, ok := rl.limits.Load(path)
+	if !ok {
+		return 0
+	}
+	limit, ok := v.(*xRateLimit)
+	if !ok || limit == nil {
+		return 0
+	}
+	limit.Mtx.Lock()
+	defer limit.Mtx.Unlock()
+	if !limit._wouldBlock() {
+		return 0
+	}
+	wait := time.Until(limit.ResetTime) + rateLimitInsurance
+	if wait < 10*time.Millisecond {
+		wait = 10 * time.Millisecond
+	}
+	return wait
+}
+
+func rateLimitWaitDuration(cli *resty.Client, path string) time.Duration {
+	if cli == nil || path == "" {
+		return 0
+	}
+	rl := GetClientRateLimiter(cli)
+	if rl == nil {
+		return 0
+	}
+	return rl.waitDuration(path)
+}
+
+func waitClientReady(ctx context.Context, cli *resty.Client, path string) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := GetClientError(cli); err != nil {
+			return err
+		}
+		wait := clientCooldownRemaining(cli)
+		if rlWait := rateLimitWaitDuration(cli, path); rlWait > wait {
+			wait = rlWait
+		}
+		if wait <= 0 {
+			return nil
+		}
+		log.Debugf("[rate-limit] Waiting client ready endpoint=%s account=%s dur=%s", endpointForLog(path), clientNameForLog(cli), wait.Round(time.Millisecond))
+		if err := sleepContext(ctx, wait); err != nil {
+			return err
+		}
+	}
 }
 
 func EnableRateLimit(client *resty.Client) {
@@ -500,6 +575,13 @@ func GetSelfScreenName(ctx context.Context, client *resty.Client) (string, error
 		homeClient.SetTransport(client.GetClient().Transport)
 	}
 	homeClient.SetTimeout(15 * time.Second)
+	homeClient.SetRetryCount(3)
+	homeClient.AddRetryCondition(func(r *resty.Response, err error) bool {
+		if err != nil {
+			return true
+		}
+		return r != nil && r.StatusCode() >= 500 && r.StatusCode() < 600
+	})
 
 	req := homeClient.R().SetContext(ctx).SetHeaders(map[string]string{
 		"User-Agent": defaultBrowserUserAgent,
@@ -541,6 +623,58 @@ func parseRetryAfter(header string) time.Duration {
 	return defaultClientCooldown
 }
 
+func cooldownFromResponse(r *resty.Response) time.Duration {
+	if r == nil {
+		return defaultClientCooldown
+	}
+	rawRetryAfter := strings.TrimSpace(r.Header().Get("Retry-After"))
+	if rawRetryAfter != "" {
+		if secs, err := strconv.Atoi(rawRetryAfter); err == nil && secs > 0 {
+			d := time.Duration(secs) * time.Second
+			if d > maxClientCooldown {
+				return maxClientCooldown
+			}
+			return d
+		}
+		if t, err := http.ParseTime(rawRetryAfter); err == nil {
+			if d := time.Until(t); d > 0 {
+				if d > maxClientCooldown {
+					return maxClientCooldown
+				}
+				return d
+			}
+		}
+	}
+	if rawReset := strings.TrimSpace(r.Header().Get("X-Rate-Limit-Reset")); rawReset != "" {
+		if resetUnix, err := strconv.ParseInt(rawReset, 10, 64); err == nil && resetUnix > 0 {
+			if d := time.Until(time.Unix(resetUnix, 0)) + rateLimitInsurance; d > 0 {
+				if d > maxClientCooldown {
+					return maxClientCooldown
+				}
+				return d
+			}
+		}
+	}
+	return defaultClientCooldown
+}
+
+func clientCooldownRemaining(cli *resty.Client) time.Duration {
+	if cli == nil {
+		return 0
+	}
+	v, ok := clientCooldowns.Load(cli)
+	if !ok {
+		return 0
+	}
+	until := v.(time.Time)
+	rem := time.Until(until)
+	if rem > 0 {
+		return rem
+	}
+	clientCooldowns.Delete(cli)
+	return 0
+}
+
 func setClientCooldown(cli *resty.Client, d time.Duration) {
 	if cli == nil || d <= 0 {
 		return
@@ -562,19 +696,7 @@ func setClientCooldownUntil(cli *resty.Client, until time.Time) {
 }
 
 func clientInCooldown(cli *resty.Client) bool {
-	if cli == nil {
-		return false
-	}
-	v, ok := clientCooldowns.Load(cli)
-	if !ok {
-		return false
-	}
-	until := v.(time.Time)
-	if time.Now().Before(until) {
-		return true
-	}
-	clientCooldowns.Delete(cli)
-	return false
+	return clientCooldownRemaining(cli) > 0
 }
 
 func allAdditionalInCooldown(additional []*resty.Client) bool {
@@ -646,8 +768,11 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 	}
 	// Q3: 受保护用户 → 主账户独占（仅在已知用户信息时生效）
 	if user != nil && user.IsProtected {
-		if GetClientError(master) != nil {
+		if master == nil || GetClientError(master) != nil {
 			log.Warnf("[rate-limit] Master client unavailable for protected user endpoint=%s user=@%s", endpointForLog(path), user.ScreenName)
+			return nil
+		}
+		if err := waitClientReady(ctx, master, path); err != nil {
 			return nil
 		}
 		log.Debugf("[rate-limit] Selected protected-user client endpoint=%s account=%s user=@%s", endpointForLog(path), clientNameForLog(master), user.ScreenName)
@@ -659,7 +784,7 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 		start := int(additionalClientCursor.Add(1)-1) % len(additional)
 		for i := 0; i < len(additional); i++ {
 			cli := additional[(start+i)%len(additional)]
-			if GetClientError(cli) != nil {
+			if cli == nil || GetClientError(cli) != nil {
 				continue
 			}
 			if clientInCooldown(cli) {
@@ -677,19 +802,40 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 	// Q2: 附加账户 + 主账户 + 指数退避
 	backoff := 3 * time.Second
 	maxBackoff := 60 * time.Second
-	clients := append(append([]*resty.Client{}, additional...), master)
+	clients := make([]*resty.Client, 0, len(additional)+1)
+	for _, cli := range additional {
+		if cli != nil {
+			clients = append(clients, cli)
+		}
+	}
+	if master != nil {
+		clients = append(clients, master)
+	}
+	if len(clients) == 0 {
+		return nil
+	}
 
 	for ctx.Err() == nil {
 		// 一轮：检查所有账户
 		rateLimited := 0
 		errs := 0
+		var earliestReady time.Duration
+		recordWait := func(d time.Duration) {
+			if d <= 0 {
+				return
+			}
+			if earliestReady == 0 || d < earliestReady {
+				earliestReady = d
+			}
+		}
 		for _, cli := range clients {
 			if GetClientError(cli) != nil {
 				errs++
 				continue
 			}
-			if clientInCooldown(cli) {
+			if rem := clientCooldownRemaining(cli); rem > 0 {
 				log.Debugf("[rate-limit] Skipping cooling fallback client endpoint=%s account=%s", endpointForLog(path), clientNameForLog(cli))
+				recordWait(rem)
 				rateLimited++ // 冷却中的客户端视为临时限速，等待冷却结束
 				continue
 			}
@@ -698,6 +844,7 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 				log.Debugf("[rate-limit] Selected fallback client endpoint=%s account=%s backoff=%s", endpointForLog(path), clientNameForLog(cli), backoff)
 				return cli
 			}
+			recordWait(rl.waitDuration(path))
 			rateLimited++ // 有客户端只是被限速，不是错误
 		}
 
@@ -707,22 +854,28 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 			return nil
 		}
 
+		wait := backoff
+		if earliestReady > 0 && earliestReady < wait {
+			wait = earliestReady
+			if wait < 10*time.Millisecond {
+				wait = 10 * time.Millisecond
+			}
+		}
+
 		// 有客户端只是被限速，等待后重试
 		// 本轮全部失败，指数退避等待
 		log.Debugf(
-			"[rate-limit] All clients blocked endpoint=%s rate_limited=%d errors=%d total=%d backoff=%s",
+			"[rate-limit] All clients blocked endpoint=%s rate_limited=%d errors=%d total=%d wait=%s",
 			endpointForLog(path),
 			rateLimited,
 			errs,
 			len(clients),
-			backoff,
+			wait,
 		)
-		select {
-		case <-ctx.Done():
+		if err := sleepContext(ctx, wait); err != nil {
 			return nil
-		case <-time.After(backoff):
-			backoff = min(backoff*2, maxBackoff)
 		}
+		backoff = min(backoff*2, maxBackoff)
 	}
 
 	return nil

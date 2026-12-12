@@ -9,7 +9,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/unkmonster/tmd/internal/twitter"
@@ -60,10 +59,6 @@ func (t *retryUserMediaTransport) CallCount() int {
 }
 
 func TestBatchUserDownloadRetryMainLoop(t *testing.T) {
-	oldDelay := userFetchRetryDelay
-	userFetchRetryDelay = 10 * time.Millisecond
-	defer func() { userFetchRetryDelay = oldDelay }()
-
 	db := setupTestDB(t)
 	defer db.Close()
 

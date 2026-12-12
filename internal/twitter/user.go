@@ -42,33 +42,27 @@ type User struct {
 }
 
 func GetUserByScreenName(ctx context.Context, master *resty.Client, additional []*resty.Client, screenName string) (*User, uint64, error) {
-	cli := SelectClientMFQ(ctx, master, additional, nil, (&userByScreenName{}).Path())
-	if cli == nil {
-		return nil, 0, fmt.Errorf("failed to get user [%s]: no available client", screenName)
-	}
 	cleanName := strings.TrimPrefix(strings.TrimSpace(screenName), "@")
-	log.Debugf("[twitter] User lookup screen_name=@%s account=%s", cleanName, clientNameForLog(cli))
-	u := makeUrl(&userByScreenName{screenName: cleanName})
-	r, uid, err := getUser(ctx, cli, u)
+	api := &userByScreenName{screenName: cleanName}
+	u := makeUrl(api)
+	var sticky *resty.Client
+	body, err := doMFQGet(ctx, master, additional, nil, api.Path(), u, &sticky)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to get user [%s]: %w", cleanName, err)
+	}
+	r, uid, err := parseUserFromBody(body)
 	if err != nil {
 		// 注意：通过 screen_name 查询时，UserUnavailable 响应不包含 rest_id
 		// 所以 uid 可能为 0，调用方需要检查
 		return nil, uid, fmt.Errorf("failed to get user [%s]: %w", cleanName, err)
 	}
-	return r, uid, err
+	return r, uid, nil
 }
 
-func getUser(ctx context.Context, client *resty.Client, url string) (*User, uint64, error) {
-	resp, err := client.R().SetContext(ctx).Get(url)
-	if err != nil {
-		return nil, 0, err
-	}
-	if err := CheckApiResp(resp.Body()); err != nil {
-		return nil, 0, err
-	}
-	user := gjson.GetBytes(resp.Body(), "data.user")
+func parseUserFromBody(body []byte) (*User, uint64, error) {
+	user := gjson.GetBytes(body, "data.user")
 	if !user.Exists() {
-		return nil, 0, fmt.Errorf("user does not exist or is not accessible")
+		return nil, 0, fmt.Errorf("%w: user does not exist or is not accessible", ErrUserUnavailable)
 	}
 	return parseUserResults(&user)
 }
@@ -76,17 +70,17 @@ func getUser(ctx context.Context, client *resty.Client, url string) (*User, uint
 func parseUserResults(user_results *gjson.Result) (*User, uint64, error) {
 	result := user_results.Get("result")
 	if !result.Exists() {
-		return nil, 0, fmt.Errorf("user result does not exist")
+		return nil, 0, fmt.Errorf("%w: user result does not exist", ErrUserUnavailable)
 	}
 	if result.Get("__typename").String() == "UserUnavailable" {
 		// 返回不可访问用户的 ID，用于标记状态
 		if restId := result.Get("rest_id"); restId.Exists() {
 			log.Debugf("[twitter] User unavailable rest_id=%s", restId.String())
-			return nil, restId.Uint(), fmt.Errorf("user unavaiable")
+			return nil, restId.Uint(), fmt.Errorf("%w: user unavaiable", ErrUserUnavailable)
 		}
 		// 尝试从其他字段获取ID
 		log.Debugf("[twitter] User unavailable rest_id=unknown")
-		return nil, 0, fmt.Errorf("user unavaiable")
+		return nil, 0, fmt.Errorf("%w: user unavaiable", ErrUserUnavailable)
 	}
 	legacy := result.Get("legacy")
 	core := result.Get("core")
@@ -205,11 +199,6 @@ func itemContentsToTweets(itemContents []gjson.Result) []*Tweet {
 	return res
 }
 
-func (u *User) getMediasOnePage(ctx context.Context, api *userMedia, client *resty.Client) ([]*Tweet, string, error) {
-	itemContents, next, err := getTimelineItemContents(ctx, api, client, "data.user.result.timeline_v2.timeline.instructions")
-	return itemContentsToTweets(itemContents), next, err
-}
-
 // 在逆序切片中，筛选出在 timerange 范围内的推文
 func filterTweetsByTimeRange(tweets []*Tweet, min *time.Time, max *time.Time) (cutMin bool, cutMax bool, res []*Tweet) {
 	n := len(tweets)
@@ -247,6 +236,11 @@ func filterTweetsByTimeRange(tweets []*Tweet, min *time.Time, max *time.Time) (c
 }
 
 func (u *User) GetMedias(ctx context.Context, client *resty.Client, timeRange *utils.TimeRange) ([]*Tweet, error) {
+	return u.GetMediasWithPool(ctx, client, nil, timeRange)
+}
+
+// GetMediasWithPool 分页拉取用户媒体推文；单页失败时自动切换可用账号或等待冷却后原地重试，不丢失已拉取页。
+func (u *User) GetMediasWithPool(ctx context.Context, master *resty.Client, additional []*resty.Client, timeRange *utils.TimeRange) ([]*Tweet, error) {
 	if !u.IsVisiable() {
 		return nil, nil
 	}
@@ -266,16 +260,26 @@ func (u *User) GetMedias(ctx context.Context, client *resty.Client, timeRange *u
 		maxTime = &timeRange.Max
 	}
 
-	log.Debugf("[twitter] UserMedia start user=%s account=%s timerange=%t", u.ScreenName, clientNameForLog(client), timeRange != nil)
+	log.Debugf("[twitter] UserMedia start user=%s timerange=%t", u.ScreenName, timeRange != nil)
 
+	var sticky *resty.Client
 	seenCursors := make(map[string]struct{})
 	for {
-		currentTweets, next, err := u.getMediasOnePage(ctx, &api, client)
+		itemContents, next, err := getTimelineItemContentsMFQ(
+			ctx,
+			&api,
+			master,
+			additional,
+			u,
+			"data.user.result.timeline_v2.timeline.instructions",
+			&sticky,
+		)
 		if err != nil {
-			log.Debugf("[twitter] UserMedia page failed user=%s account=%s error=%q", u.ScreenName, clientNameForLog(client), errorForLog(err))
+			log.Debugf("[twitter] UserMedia page failed user=%s account=%s error=%q", u.ScreenName, clientNameForLog(sticky), errorForLog(err))
 			return nil, err
 		}
 
+		currentTweets := itemContentsToTweets(itemContents)
 		if len(currentTweets) == 0 {
 			break // empty page
 		}
@@ -321,18 +325,39 @@ func (u *User) Following() UserFollowing {
 }
 
 func FollowUser(ctx context.Context, client *resty.Client, user *User) error {
-	url := "https://x.com/i/api/1.1/friendships/create.json"
-	resp, err := client.R().SetFormData(map[string]string{
-		"user_id": fmt.Sprintf("%d", user.Id),
-	}).SetContext(ctx).Post(url)
-	if err != nil {
-		return err
+	if client == nil {
+		return ErrNoAvailableClient
 	}
-	if resp.StatusCode() >= 400 {
-		return fmt.Errorf("follow request failed with status %d", resp.StatusCode())
+	rawURL := "https://x.com/i/api/1.1/friendships/create.json"
+	endpointPath := endpointPathFromURL(rawURL)
+	backoff := fetchRetryBaseBackoff
+
+	for ctx.Err() == nil {
+		if err := waitClientReady(ctx, client, endpointPath); err != nil {
+			return err
+		}
+		resp, err := client.R().SetFormData(map[string]string{
+			"user_id": fmt.Sprintf("%d", user.Id),
+		}).SetContext(ctx).Post(rawURL)
+		if err == nil {
+			err = validateGraphQLResponse(client, resp)
+		}
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if GetClientError(client) != nil || !IsRetryableAPIError(err) {
+			return err
+		}
+		if clientCooldownRemaining(client) > 0 || rateLimitWaitDuration(client, endpointPath) > 0 {
+			continue
+		}
+		if sleepErr := sleepContext(ctx, backoff); sleepErr != nil {
+			return sleepErr
+		}
+		backoff = min(backoff*2, fetchRetryMaxBackoff)
 	}
-	if err := CheckApiResp(resp.Body()); err != nil {
-		return err
-	}
-	return nil
+	return ctx.Err()
 }

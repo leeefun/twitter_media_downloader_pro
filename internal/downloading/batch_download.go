@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -37,39 +35,7 @@ func clientAccountForLog(cli *resty.Client) string {
 }
 
 func isRetryableUserFetchError(err error) bool {
-	if err == nil {
-		return false
-	}
-	var httpErr *utils.HttpStatusError
-	if errors.As(err, &httpErr) {
-		if httpErr.Code == 429 || (httpErr.Code >= 500 && httpErr.Code < 600) {
-			return true
-		}
-		return false
-	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		return true
-	}
-	errStr := err.Error()
-	return strings.Contains(errStr, "connection reset") ||
-		strings.Contains(errStr, "broken pipe") ||
-		strings.Contains(errStr, "unexpected EOF")
-}
-
-func sleepContext(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return true
-	}
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(d):
-		return true
-	}
+	return twitter.IsRetryableAPIError(err)
 }
 
 func calcUserDepth(exist int, total int) int {
@@ -292,10 +258,6 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 	userProgress := make(map[int]*userProgressState)
 	var progressMu sync.Mutex
 
-	retryMu := sync.Mutex{}
-	retryCounts := make(map[uint64]int)
-	retryEntities := make([]*entity.UserEntity, 0)
-
 	reportProgress := func(current string) {
 		if progress == nil {
 			return
@@ -331,83 +293,28 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 			return
 		}
 
-		cli := twitter.SelectClientMFQ(ctx, client, additional, user, twitter.UserMediaPath())
-		log.Debugf("[batch] User media selected user=%q account=%s", user.Title(), clientAccountForLog(cli))
-		if ctx.Err() != nil {
-			userEntityHeap.Push(ent)
-			return
-		}
-		if cli == nil {
-			log.Debugf("[batch] No client available user=%q", user.Title())
-			userEntityHeap.Push(ent)
-			cancel(fmt.Errorf("no client available"))
-			return
-		}
-
 		minTime, err := ent.LatestReleaseTime()
 		if err != nil {
 			log.Warnf("[batch] Latest release time failed entity=%q error=%q", entityName, err.Error())
 			markUserDone(user.ScreenName)
 			return
 		}
-		log.Debugf("[batch] User media fetch start user=%q account=%s", user.Title(), clientAccountForLog(cli))
-		tweets, err := user.GetMedias(ctx, cli, &utils.TimeRange{Min: minTime})
-		if err == twitter.ErrWouldBlock {
-			log.Debugf("[batch] User media would block user=%q account=%s", user.Title(), clientAccountForLog(cli))
-			if !sleepContext(ctx, time.Second) {
-				return
-			}
-			userEntityHeap.Push(ent)
-			return
-		}
-		var apiErr *twitter.TwitterApiError
-		if errors.As(err, &apiErr) {
-			var clientErr error
-			if apiErr.Code == twitter.ErrExceedPostLimit {
-				clientErr = fmt.Errorf("reached the limit for seeing posts today")
-			} else if twitter.IsFatalAccountError(apiErr.Code) {
-				clientErr = apiErr
-			}
-			if clientErr != nil {
-				twitter.SetClientError(cli, clientErr)
-				if !sleepContext(ctx, time.Second) {
-					return
-				}
-				userEntityHeap.Push(ent)
-				return
-			}
-		}
+		log.Debugf("[batch] User media fetch start user=%q", user.Title())
+		tweets, err := user.GetMediasWithPool(ctx, client, additional, &utils.TimeRange{Min: minTime})
 		if ctx.Err() != nil {
 			userEntityHeap.Push(ent)
 			return
 		}
+		if errors.Is(err, twitter.ErrNoAvailableClient) {
+			log.Debugf("[batch] No client available user=%q", user.Title())
+			userEntityHeap.Push(ent)
+			cancel(fmt.Errorf("no client available"))
+			return
+		}
 		if err != nil {
-			log.Debugf("[batch] User media fetch error user=%q account=%s error=%q", user.Title(), clientAccountForLog(cli), err.Error())
-			retryMu.Lock()
-			attempt := retryCounts[user.Id]
-			retryCounts[user.Id] = attempt + 1
-			retryMu.Unlock()
-
-			if attempt < maxUserFetchRetries && isRetryableUserFetchError(err) && ctx.Err() == nil {
-				retryMu.Lock()
-				retryEntities = append(retryEntities, ent)
-				retryMu.Unlock()
-				log.Warnf("[batch] User media fetch retry scheduled user=%q attempt=%d max=%d error=%q", user.Title(), attempt+1, maxUserFetchRetries, err.Error())
-				return
-			}
-			if !isRetryableUserFetchError(err) {
-				log.Debugf("[batch] User media fetch non-retryable user=%q account=%s error=%q", user.Title(), clientAccountForLog(cli), err.Error())
-			}
 			log.Warnf("[batch] User media fetch failed entity=%q error=%q", entityName, err.Error())
 			markUserDone(user.ScreenName)
 			return
-		}
-
-		retryMu.Lock()
-		retryAttempts := retryCounts[user.Id]
-		retryMu.Unlock()
-		if retryAttempts > 0 {
-			log.Infof("[batch] User media fetch retry succeeded user=%q attempts=%d", user.Title(), retryAttempts)
 		}
 
 		eid, idErr := ent.Id()
@@ -510,65 +417,32 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 	defer producerPool.Release()
 
 	go func() {
-		for ctx.Err() == nil {
-			retryMu.Lock()
-			retryStartCount := len(retryEntities)
-			if retryStartCount > 0 {
-				for _, ent := range retryEntities {
-					userEntityHeap.Push(ent)
+		for !userEntityHeap.Empty() && ctx.Err() == nil {
+			selected := []int{}
+			for count := 0; count < userTweetRateLimit && ctx.Err() == nil; {
+				entity, depth, ok := popNextBatchEntity(userEntityHeap, depthByEntity, count, userTweetRateLimit, markUserDone)
+				if !ok {
+					break
 				}
-				retryEntities = retryEntities[:0]
-			}
-			retryMu.Unlock()
-			if retryStartCount > 0 {
-				log.Debugf("[batch] User media fetch retry round start users=%d", retryStartCount)
-			}
-
-			if userEntityHeap.Empty() {
-				break
-			}
-
-			for !userEntityHeap.Empty() && ctx.Err() == nil {
-				selected := []int{}
-				for count := 0; count < userTweetRateLimit && ctx.Err() == nil; {
-					entity, depth, ok := popNextBatchEntity(userEntityHeap, depthByEntity, count, userTweetRateLimit, markUserDone)
-					if !ok {
-						break
-					}
-					if entity == nil {
-						continue
-					}
-
-					prodwg.Add(1)
-					if err := producerPool.Submit(func() {
-						producer(entity)
-					}); err != nil {
-						prodwg.Done()
-						log.Errorf("[batch] Producer submit failed error=%q", err.Error())
-						cancel(err)
-						break
-					}
-					selected = append(selected, depth)
-
-					count += depth
+				if entity == nil {
+					continue
 				}
-				log.Debugf("[batch] Selected depths count=%d values=%q", len(selected), fmt.Sprint(selected))
-				prodwg.Wait()
-			}
-			if ctx.Err() != nil {
-				break
-			}
 
-			retryMu.Lock()
-			retryCount := len(retryEntities)
-			retryMu.Unlock()
-			if retryCount == 0 {
-				break
+				prodwg.Add(1)
+				if err := producerPool.Submit(func() {
+					producer(entity)
+				}); err != nil {
+					prodwg.Done()
+					log.Errorf("[batch] Producer submit failed error=%q", err.Error())
+					cancel(err)
+					break
+				}
+				selected = append(selected, depth)
+
+				count += depth
 			}
-			log.Warnf("[batch] User media fetch retry round waiting dur=%s users=%d", userFetchRetryDelay, retryCount)
-			if !sleepContext(ctx, userFetchRetryDelay) {
-				break
-			}
+			log.Debugf("[batch] Selected depths count=%d values=%q", len(selected), fmt.Sprint(selected))
+			prodwg.Wait()
 		}
 		close(tweetChan)
 		log.Debugf("[batch] Tweet fetch complete dur=%s", time.Since(start))

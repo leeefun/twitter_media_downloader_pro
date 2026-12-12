@@ -35,24 +35,19 @@ func GetLst(ctx context.Context, client *resty.Client, id uint64) (*List, error)
 	url := makeUrl(&api)
 	log.Debugf("[twitter] List request list_id=%d account=%s endpoint=%s", id, clientNameForLog(client), endpointForLog(url))
 
-	resp, err := client.R().SetContext(ctx).Get(url)
+	body, err := doSingleClientGet(ctx, client, url)
 	if err != nil {
-		log.Debugf("[twitter] List response error list_id=%d account=%s error=%q", id, clientNameForLog(client), errorForLog(err))
+		log.Debugf("[twitter] List request failed list_id=%d account=%s error=%q", id, clientNameForLog(client), errorForLog(err))
 		return nil, err
 	}
 
-	if err := CheckApiResp(resp.Body()); err != nil {
-		log.Debugf("[twitter] List API error list_id=%d account=%s error=%q", id, clientNameForLog(client), errorForLog(err))
-		return nil, err
-	}
-
-	list := gjson.GetBytes(resp.Body(), "data.list")
+	list := gjson.GetBytes(body, "data.list")
 	return parseList(&list)
 }
 
 func parseList(list *gjson.Result) (*List, error) {
 	if !list.Exists() || !list.IsObject() {
-		return nil, fmt.Errorf("the list doesn't exist")
+		return nil, fmt.Errorf("%w: the list doesn't exist", ErrListNotFound)
 	}
 	id_str := list.Get("id_str")
 	member_count := list.Get("member_count")
@@ -61,7 +56,7 @@ func parseList(list *gjson.Result) (*List, error) {
 	result := List{}
 	result.Id = id_str.Uint()
 	if result.Id == 0 {
-		return nil, fmt.Errorf("the list doesn't exist")
+		return nil, fmt.Errorf("%w: the list doesn't exist", ErrListNotFound)
 	}
 	result.MemberCount = int(member_count.Int())
 	result.Name = html.UnescapeString(name.String())

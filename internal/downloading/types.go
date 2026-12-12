@@ -3,7 +3,6 @@ package downloading
 import (
 	"context"
 	"sync"
-	"time"
 
 	"github.com/unkmonster/tmd/internal/config"
 	"github.com/unkmonster/tmd/internal/downloader"
@@ -120,7 +119,3 @@ type workerConfig struct {
 
 const userTweetRateLimit = 1500
 const listCollectMaxConcurrent = 3
-const maxUserFetchRetries = 2
-
-// userFetchRetryDelay 用 var 而不是 const，便于端到端测试临时缩短重试等待。
-var userFetchRetryDelay = 60 * time.Second

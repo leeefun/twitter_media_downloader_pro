@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -945,4 +948,65 @@ func TestDownloadServiceImpl_ClearErrorsRace(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestResolveUsers_MarksInaccessibleOnlyOnUserUnavailable(t *testing.T) {
+	db, err := database.Connect(filepath.Join(t.TempDir(), "test.db"))
+	require.NoError(t, err)
+	defer db.Close()
+
+	require.NoError(t, database.SyncUser(db, 1001, "Alive User", "alive_user", false, 1, true))
+	require.NoError(t, database.SyncUser(db, 1002, "Gone User", "gone_user", false, 1, true))
+
+	// Dead client (returns ErrNoAvailableClient): must NOT mark alive_user inaccessible.
+	deadClient := resty.New()
+	twitter.SetClientError(deadClient, errors.New("401 unauthorized"))
+
+	svc := &downloadServiceImpl{
+		deps: &Dependencies{
+			DB:     db,
+			Client: deadClient,
+		},
+	}
+
+	users, failures := svc.resolveUsers(context.Background(), []string{"alive_user"})
+	require.Empty(t, users)
+	require.Len(t, failures, 1)
+
+	dbAlive, err := database.GetUserById(db, 1001)
+	require.NoError(t, err)
+	require.NotNil(t, dbAlive)
+	require.True(t, dbAlive.IsAccessible, "transient/no-client failure must not mark user inaccessible")
+
+	// Mock UserUnavailable response for gone_user: MUST mark gone_user inaccessible.
+	unavailClient := resty.New()
+	unavailClient.SetTransport(&staticResponseTransport{
+		statusCode: 200,
+		body:       `{"data":{"user":{"result":{"__typename":"UserUnavailable","rest_id":"1002"}}}}`,
+	})
+	svc.deps.Client = unavailClient
+
+	users, failures = svc.resolveUsers(context.Background(), []string{"gone_user"})
+	require.Empty(t, users)
+	require.Len(t, failures, 1)
+
+	dbGone, err := database.GetUserById(db, 1002)
+	require.NoError(t, err)
+	require.NotNil(t, dbGone)
+	require.False(t, dbGone.IsAccessible, "UserUnavailable must mark user inaccessible")
+}
+
+type staticResponseTransport struct {
+	statusCode int
+	body       string
+}
+
+func (s *staticResponseTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: s.statusCode,
+		Status:     http.StatusText(s.statusCode),
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(s.body)),
+		Request:    r,
+	}, nil
 }

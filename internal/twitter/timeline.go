@@ -96,16 +96,12 @@ func getItemContentsFromEntry(entry gjson.Result) ([]gjson.Result, error) {
 func getTimelineResp(ctx context.Context, api timelineApi, client *resty.Client) ([]byte, error) {
 	url := makeUrl(api)
 	log.Debugf("[twitter] Timeline request endpoint=%s account=%s", endpointForLog(url), clientNameForLog(client))
-	resp, err := client.R().SetContext(ctx).Get(url)
+	body, err := doSingleClientGet(ctx, client, url)
 	if err != nil {
-		log.Debugf("[twitter] Timeline response error endpoint=%s account=%s error=%q", endpointForLog(url), clientNameForLog(client), errorForLog(err))
+		log.Debugf("[twitter] Timeline request failed endpoint=%s account=%s error=%q", endpointForLog(url), clientNameForLog(client), errorForLog(err))
 		return nil, err
 	}
-	if err := CheckApiResp(resp.Body()); err != nil {
-		log.Debugf("[twitter] Timeline API error endpoint=%s account=%s error=%q", endpointForLog(url), clientNameForLog(client), errorForLog(err))
-		return nil, err
-	}
-	return resp.Body(), nil
+	return body, nil
 }
 
 // 获取时间线 API 并返回所有 itemContent 和 底部 cursor
@@ -114,6 +110,27 @@ func getTimelineItemContents(ctx context.Context, api timelineApi, client *resty
 	if err != nil {
 		return nil, "", err
 	}
+	return parseTimelinePage(resp, instPath)
+}
+
+func getTimelineItemContentsMFQ(
+	ctx context.Context,
+	api timelineApi,
+	master *resty.Client,
+	additional []*resty.Client,
+	user *User,
+	instPath string,
+	stickyClient **resty.Client,
+) ([]gjson.Result, string, error) {
+	rawURL := makeUrl(api)
+	body, err := doMFQGet(ctx, master, additional, user, api.Path(), rawURL, stickyClient)
+	if err != nil {
+		return nil, "", err
+	}
+	return parseTimelinePage(body, instPath)
+}
+
+func parseTimelinePage(resp []byte, instPath string) ([]gjson.Result, string, error) {
 
 	// is temporarily unavailable because it violates the Twitter Media Policy.
 	// Protected User's following: Permission denied

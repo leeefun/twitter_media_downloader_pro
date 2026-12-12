@@ -243,9 +243,14 @@ func (s *downloadServiceImpl) resolveUsers(ctx context.Context, screenNames []st
 	var users []*twitter.User
 	var failures []resolveFailure
 	for _, name := range screenNames {
+		if ctx.Err() != nil {
+			break
+		}
 		user, uid, err := twitter.GetUserByScreenName(ctx, s.deps.Client, s.deps.AdditionalClients, name)
 		if err != nil {
-			database.MarkUserInaccessible(s.deps.DB, uid, name)
+			if twitter.IsUserUnavailableError(err) {
+				database.MarkUserInaccessible(s.deps.DB, uid, name)
+			}
 			failures = append(failures, resolveFailure{Identifier: name, Kind: "user", Err: err})
 			log.Warnf("[download] Resolve failed kind=user identifier=%q error=%q", name, safeDownloadError(err))
 			continue
@@ -259,6 +264,9 @@ func (s *downloadServiceImpl) resolveLists(ctx context.Context, listIDs []uint64
 	var lists []twitter.ListBase
 	var failures []resolveFailure
 	for _, id := range listIDs {
+		if ctx.Err() != nil {
+			break
+		}
 		// 列表是用户私有资源，只能使用主账号访问，不走 MFQ 多账号轮询
 		list, err := twitter.GetLst(ctx, s.deps.Client, id)
 		if err != nil {
@@ -275,9 +283,14 @@ func (s *downloadServiceImpl) resolveFollowings(ctx context.Context, screenNames
 	var lists []twitter.ListBase
 	var failures []resolveFailure
 	for _, name := range screenNames {
+		if ctx.Err() != nil {
+			break
+		}
 		user, uid, err := twitter.GetUserByScreenName(ctx, s.deps.Client, s.deps.AdditionalClients, name)
 		if err != nil {
-			database.MarkUserInaccessible(s.deps.DB, uid, name)
+			if twitter.IsUserUnavailableError(err) {
+				database.MarkUserInaccessible(s.deps.DB, uid, name)
+			}
 			failures = append(failures, resolveFailure{Identifier: name, Kind: "following", Err: err})
 			log.Warnf("[download] Resolve failed kind=following identifier=%q error=%q", name, safeDownloadError(err))
 			continue
@@ -546,7 +559,9 @@ func (s *downloadServiceImpl) UserDownload(ctx context.Context, taskID string, s
 		Prepare: func(ctx context.Context, ph *path.StorePath) ([]*twitter.User, []twitter.ListBase, error) {
 			user, uid, err := twitter.GetUserByScreenName(ctx, s.deps.Client, s.deps.AdditionalClients, screenName)
 			if err != nil {
-				database.MarkUserInaccessible(s.deps.DB, uid, screenName)
+				if twitter.IsUserUnavailableError(err) {
+					database.MarkUserInaccessible(s.deps.DB, uid, screenName)
+				}
 				return nil, nil, err
 			}
 			return []*twitter.User{user}, nil, nil
@@ -602,7 +617,9 @@ func (s *downloadServiceImpl) FollowingDownload(ctx context.Context, taskID stri
 		Prepare: func(ctx context.Context, ph *path.StorePath) ([]*twitter.User, []twitter.ListBase, error) {
 			user, uid, err := twitter.GetUserByScreenName(ctx, s.deps.Client, s.deps.AdditionalClients, screenName)
 			if err != nil {
-				database.MarkUserInaccessible(s.deps.DB, uid, screenName)
+				if twitter.IsUserUnavailableError(err) {
+					database.MarkUserInaccessible(s.deps.DB, uid, screenName)
+				}
 				return nil, nil, err
 			}
 			return nil, []twitter.ListBase{user.Following()}, nil
