@@ -2,7 +2,6 @@ package database
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -107,60 +106,56 @@ func CreateTables(db *sqlx.DB) error {
 	return nil
 }
 
-// renameMigration 描述一条 ALTER TABLE RENAME COLUMN 迁移。
-type renameMigration struct {
-	table     string // 表名
-	newColumn string // 目标列名（RENAME 之后的列名）
-}
-
-// MigrateDatabase keeps idempotent in-place schema upgrades for databases that
-// are already readable by the current SQLite driver. These ALTER/RENAME steps
-// can be removed after support for upgrading pre-is_accessible / pre-user_id /
-// pre-owner_user_id databases is explicitly dropped.
+// MigrateDatabase 对已有可读 SQLite 文件执行幂等的原地结构升级（补充 users.is_accessible
+// 列以及 user_previous_names / lsts 旧列名重命名）。
 func MigrateDatabase(db *sqlx.DB) error {
 	type migrationStep struct {
-		sql    string
-		rename *renameMigration // 非 nil 表示这是 RENAME COLUMN 迁移
+		table     string
+		sql       string
+		oldColumn string // 非空表示 RENAME COLUMN，空串表示 ADD COLUMN
+		newColumn string
 	}
 	migrations := []migrationStep{
-		{`ALTER TABLE users ADD COLUMN is_accessible BOOLEAN NOT NULL DEFAULT 1`, nil},
-		{`ALTER TABLE user_previous_names RENAME COLUMN uid TO user_id`, &renameMigration{"user_previous_names", "user_id"}},
-		{`ALTER TABLE lsts RENAME COLUMN owner_uid TO owner_user_id`, &renameMigration{"lsts", "owner_user_id"}},
+		{
+			table:     "users",
+			sql:       `ALTER TABLE users ADD COLUMN is_accessible BOOLEAN NOT NULL DEFAULT 1`,
+			newColumn: "is_accessible",
+		},
+		{
+			table:     "user_previous_names",
+			sql:       `ALTER TABLE user_previous_names RENAME COLUMN uid TO user_id`,
+			oldColumn: "uid",
+			newColumn: "user_id",
+		},
+		{
+			table:     "lsts",
+			sql:       `ALTER TABLE lsts RENAME COLUMN owner_uid TO owner_user_id`,
+			oldColumn: "owner_uid",
+			newColumn: "owner_user_id",
+		},
 	}
 
 	for i, m := range migrations {
+		exists, err := tableExists(db, m.table)
+		if err != nil {
+			return fmt.Errorf("migration %d failed: %w", i+1, err)
+		}
+		if !exists {
+			continue
+		}
+		cols, err := getTableColumns(db, m.table)
+		if err != nil {
+			return fmt.Errorf("migration %d failed: %w", i+1, err)
+		}
+		if cols[m.newColumn] {
+			continue
+		}
+		if m.oldColumn != "" && !cols[m.oldColumn] {
+			return fmt.Errorf("migration %d failed: table %q missing expected source column %q", i+1, m.table, m.oldColumn)
+		}
 		if _, err := db.Exec(m.sql); err != nil {
-			// ADD COLUMN 失败：列已存在（重复列名）
-			if strings.Contains(err.Error(), "duplicate column name") {
-				continue
-			}
-			// 表不存在，跳过
-			if strings.Contains(err.Error(), "no such table") {
-				continue
-			}
-			// RENAME COLUMN 失败
-			if m.rename != nil {
-				// "cannot rename" 无法区分具体原因，安全跳过
-				if strings.Contains(err.Error(), "cannot rename") {
-					continue
-				}
-				// "no such column"：旧列不存在。验证目标列已存在来区分
-				// "已重命名" 和 "真的 schema 损坏"。
-				if strings.Contains(err.Error(), "no such column") && columnExists(db, m.rename.table, m.rename.newColumn) {
-					continue
-				}
-			}
 			return fmt.Errorf("migration %d failed: %w", i+1, err)
 		}
 	}
 	return nil
-}
-
-// columnExists 检查指定表中是否存在指定列。
-func columnExists(db *sqlx.DB, table, column string) bool {
-	var count int
-	if err := db.Get(&count, `SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, table, column); err != nil {
-		return false
-	}
-	return count > 0
 }

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,9 +26,13 @@ type DefaultFileWriter struct {
 }
 
 func (fw *DefaultFileWriter) getLock(path string) *sync.Mutex {
+	normalized := filepath.Clean(path)
+	if runtime.GOOS == "windows" {
+		normalized = strings.ToLower(normalized)
+	}
 	var hash uint32
-	for i := 0; i < len(path); i++ {
-		hash = hash*31 + uint32(path[i])
+	for i := 0; i < len(normalized); i++ {
+		hash = hash*31 + uint32(normalized[i])
 	}
 	return &fw.locks[hash%256]
 }
@@ -38,104 +44,84 @@ func NewFileWriter(versionManager VersionManager) *DefaultFileWriter {
 	}
 }
 
-// Write 写入文件
+// Write 写入文件（按 WriteRequest 自动选择内存字节或流式写入）。
 func (fw *DefaultFileWriter) Write(req WriteRequest) (WriteResult, error) {
-	// 如果提供了 Reader，使用流式模式
-	if req.IsStream() {
-		return fw.writeStream(req.Path, req.Reader, req.Size, req.Options)
-	}
-
 	result := WriteResult{NewSize: int64(len(req.Data))}
+	if req.IsStream() {
+		result.NewSize = req.Size
+	}
 
 	lock := fw.getLock(req.Path)
 	lock.Lock()
 	defer lock.Unlock()
 
-	// 1. 检查是否需要跳过
-	if req.Options.SkipUnchanged {
-		exists, fileInfo, err := fw.fileExists(req.Path)
-		if err != nil {
-			return result, err
-		}
-		if exists {
-			result.OldSize = fileInfo.Size()
-			if fileInfo.Size() == result.NewSize {
-				oldHash, hashErr := fw.computeFileHash(req.Path)
-				if hashErr != nil {
-					log.Warnf("[downloader] Hash check failed path=%q error=%q", logging.Path(req.Path), hashErr.Error())
-					return result, hashErr
-				}
-				newHash := fw.computeDataHash(req.Data)
-				if oldHash == newHash {
-					// 文件未变化，跳过写入
-					result.Success = true
-					return result, nil
-				}
-			}
-		}
+	if unchanged, err := fw.checkUnchanged(req, &result); err != nil {
+		return result, err
+	} else if unchanged {
+		result.Success = true
+		return result, nil
 	}
 
-	// 2. 创建版本备份（如果需要）
 	if err := fw.createVersionBackup(req.Path, req.Options.CreateVersion, &result); err != nil {
 		return result, err
 	}
 
-	// 3. 原子写入
-	written, err := fw.atomicWriteFromReader(req.Path, bytes.NewReader(req.Data))
+	var reader io.Reader
+	if req.IsStream() {
+		reader = req.Reader
+	} else {
+		reader = bytes.NewReader(req.Data)
+	}
+
+	written, err := fw.atomicWriteFromReader(req.Path, reader)
 	if err != nil {
 		return result, err
 	}
 	result.NewSize = written
 
-	// 4. 设置修改时间
 	setModTime(req.Path, req.Options.ModTime)
 
 	result.Success = true
 	return result, nil
 }
 
-// writeStream 流式写入文件
-func (fw *DefaultFileWriter) writeStream(path string, reader io.Reader, size int64, options WriteOptions) (WriteResult, error) {
-	result := WriteResult{NewSize: size}
-
-	lock := fw.getLock(path)
-	lock.Lock()
-	defer lock.Unlock()
-
-	// 流式模式不支持 SkipUnchanged（无法预先计算 hash）
-	// 但可以通过文件大小快速判断
-	if options.SkipUnchanged && size > 0 {
-		exists, fileInfo, err := fw.fileExists(path)
+// checkUnchanged 检查目标文件是否可跳过写入（buffer 模式比对 size+MD5，stream 模式比对 size）。
+func (fw *DefaultFileWriter) checkUnchanged(req WriteRequest, result *WriteResult) (bool, error) {
+	if !req.Options.SkipUnchanged {
+		return false, nil
+	}
+	if req.IsStream() {
+		if req.Size <= 0 {
+			return false, nil
+		}
+		exists, fileInfo, err := fw.fileExists(req.Path)
 		if err != nil {
-			return result, err
+			return false, err
 		}
-		if exists && fileInfo.Size() == size {
-			// 大小相同，假设内容相同（跳过重下载）
+		if exists && fileInfo.Size() == req.Size {
 			result.OldSize = fileInfo.Size()
-			result.Success = true
-			return result, nil
+			return true, nil
 		}
+		return false, nil
 	}
 
-	// 创建版本备份（如果需要）
-	if err := fw.createVersionBackup(path, options.CreateVersion, &result); err != nil {
-		return result, err
-	}
-
-	// 原子流式写入
-	written, err := fw.atomicWriteFromReader(path, reader)
+	exists, fileInfo, err := fw.fileExists(req.Path)
 	if err != nil {
-		return result, err
+		return false, err
 	}
-
-	// 更新实际写入的字节数
-	result.NewSize = written
-
-	// 设置修改时间
-	setModTime(path, options.ModTime)
-
-	result.Success = true
-	return result, nil
+	if !exists {
+		return false, nil
+	}
+	result.OldSize = fileInfo.Size()
+	if fileInfo.Size() != result.NewSize {
+		return false, nil
+	}
+	oldHash, hashErr := fw.computeFileHash(req.Path)
+	if hashErr != nil {
+		log.Warnf("[downloader] Hash check failed path=%q error=%q", logging.Path(req.Path), hashErr.Error())
+		return false, hashErr
+	}
+	return oldHash == fw.computeDataHash(req.Data), nil
 }
 
 // createVersionBackup 在目标文件已存在时把旧文件归档到版本目录。

@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -59,13 +58,21 @@ func (s *Server) writeBodyTooLarge(w http.ResponseWriter, err error) bool {
 // decodeBody 解析 JSON 请求体，解析失败或超限时自动写入错误响应。
 // 超限返回 413，与上传接口的 MaxBytesReader 语义一致。
 func (s *Server) decodeBody(w http.ResponseWriter, r *http.Request, dest interface{}) bool {
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
+	return s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "api", false, dest)
+}
+
+func (s *Server) decodeBodyWithLimit(w http.ResponseWriter, r *http.Request, limit int64, logTag string, includeDetail bool, dest interface{}) bool {
+	s.limitJSONBody(w, r, limit)
 	if err := json.NewDecoder(r.Body).Decode(dest); err != nil {
 		if s.writeBodyTooLarge(w, err) {
 			return false
 		}
-		log.Debugf("[api] Invalid request body path=%q error=%q", r.URL.Path, err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+		log.Debugf("[%s] Invalid request body path=%q error=%q", logTag, r.URL.Path, err.Error())
+		if includeDetail {
+			s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+		} else {
+			s.writeError(w, http.StatusBadRequest, "Invalid request body")
+		}
 		return false
 	}
 	return true
@@ -184,11 +191,11 @@ func dbListToItem(l *database.Lst) DBListItem {
 
 func dbEntityToItem(e *database.UserEntity) DBEntityItem {
 	item := DBEntityItem{
-		ID:         strconv.FormatInt(int64(nullInt32(e.Id)), 10),
+		ID:         strconv.FormatInt(int64(database.NullInt32(e.Id)), 10),
 		UserID:     strconv.FormatUint(e.UserId, 10),
 		Name:       e.Name,
 		ParentDir:  e.ParentDir,
-		MediaCount: nullInt32(e.MediaCount),
+		MediaCount: database.NullInt32(e.MediaCount),
 	}
 	if e.LatestReleaseTime.Valid {
 		item.LatestReleaseTime = e.LatestReleaseTime.Time.UTC().Format(time.RFC3339)
@@ -198,7 +205,7 @@ func dbEntityToItem(e *database.UserEntity) DBEntityItem {
 
 func dbLstEntityToItem(e *database.LstEntity, lstName string) DBListEntityItem {
 	return DBListEntityItem{
-		ID:        strconv.FormatInt(int64(nullInt32(e.Id)), 10),
+		ID:        strconv.FormatInt(int64(database.NullInt32(e.Id)), 10),
 		LstID:     strconv.FormatInt(e.LstId, 10),
 		Name:      e.Name,
 		ParentDir: e.ParentDir,
@@ -226,28 +233,4 @@ func dbPrevNameToItem(n *database.UserPreviousNameWithCurrent) DBUserPreviousNam
 		CurrentScreenName: n.CurrentScreenName,
 		CurrentName:       n.CurrentName,
 	}
-}
-
-// ============ 级联统计辅助 ============
-
-// userCascadeCount 用户删除级联统计
-type userCascadeCount struct {
-	linkCount, entityCount, nameCount int
-}
-
-// countUserCascade 统计删除用户时需要级联删除的记录数。
-// 任一计数失败返回 error：删除流程必须 fail-closed，不能 Warn+0 继续——
-// 否则只删一条实体、DelUser 事务删剩余行，留下无 journal 孤儿媒体目录。
-func (s *Server) countUserCascade(id uint64) (userCascadeCount, error) {
-	var c userCascadeCount
-	if err := s.db.Get(&c.linkCount, "SELECT COUNT(*) FROM user_links WHERE user_id = ?", id); err != nil {
-		return c, fmt.Errorf("count user links for user %d: %w", id, err)
-	}
-	if err := s.db.Get(&c.entityCount, "SELECT COUNT(*) FROM user_entities WHERE user_id = ?", id); err != nil {
-		return c, fmt.Errorf("count user entities for user %d: %w", id, err)
-	}
-	if err := s.db.Get(&c.nameCount, "SELECT COUNT(*) FROM user_previous_names WHERE user_id = ?", id); err != nil {
-		return c, fmt.Errorf("count user previous names for user %d: %w", id, err)
-	}
-	return c, nil
 }

@@ -2,50 +2,55 @@ package wechat
 
 import (
 	"context"
-	"github.com/SpellingDragon/wechat-robot-go/wechat"
-	log "github.com/sirupsen/logrus"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/unkmonster/tmd/internal/api"
+	"github.com/SpellingDragon/wechat-robot-go/wechat"
+	log "github.com/sirupsen/logrus"
+
 	"github.com/unkmonster/tmd/internal/bot"
 	"github.com/unkmonster/tmd/internal/config"
-	"github.com/unkmonster/tmd/internal/consolelog"
 	"github.com/unkmonster/tmd/internal/logging"
 )
 
-// Bot 是微信 iLink bot 实现
+// Bot 是微信 iLink bot 实现。
 type Bot struct {
-	config      *config.WeChatBotConfig
-	taskManager *api.TaskManager
-	eventBus    *api.EventBus
-	logHub      *consolelog.Hub
-	enqueueTask func(*api.Task) error
+	config *config.WeChatBotConfig
+	core   *bot.InteractiveCore
 
-	wechatBot *wechat.Bot
-
-	userTokens map[string]string
-	tracker    *bot.TaskTracker
 	mu         sync.Mutex
-	stopCh     chan struct{}
-	wg         sync.WaitGroup
+	wechatBot  *wechat.Bot
 	cancel     context.CancelFunc
-	stopOnce   sync.Once
+	knownUsers map[string]struct{}
 }
 
-// NewBot 创建微信 bot 实例
-func NewBot(cfg *config.WeChatBotConfig, tm *api.TaskManager, eb *api.EventBus, lh *consolelog.Hub, enqueueTask func(*api.Task) error) *Bot {
+// NewBot 创建微信 bot 实例。
+func NewBot(cfg *config.WeChatBotConfig, runtime bot.Runtime) *Bot {
 	return &Bot{
-		config:      cfg,
-		taskManager: tm,
-		eventBus:    eb,
-		logHub:      lh,
-		enqueueTask: enqueueTask,
-		userTokens:  make(map[string]string),
-		tracker:     bot.NewTaskTracker(),
-		stopCh:      make(chan struct{}),
+		config:     cfg,
+		core:       bot.NewInteractiveCore(runtime, false),
+		knownUsers: make(map[string]struct{}),
 	}
+}
+
+func (b *Bot) getWeChatBot() *wechat.Bot {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.wechatBot
+}
+
+func (b *Bot) setRuntimeHandles(wb *wechat.Bot, cancel context.CancelFunc) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.wechatBot = wb
+	b.cancel = cancel
+}
+
+func (b *Bot) getCancel() context.CancelFunc {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.cancel
 }
 
 // Start 启动 bot。扫码登录后订阅消息和事件。
@@ -53,58 +58,51 @@ func (b *Bot) Start() error {
 	wb := wechat.NewBot(
 		wechat.WithTokenFile(b.config.CredentialPath),
 	)
-	b.wechatBot = wb
-
 	ctx, cancel := context.WithCancel(context.Background())
-	b.cancel = cancel
+	b.setRuntimeHandles(wb, cancel)
 
 	wb.OnMessage(func(ctx context.Context, msg *wechat.Message) error {
-		if !b.isAllowed(msg.FromUserID) {
+		if !bot.IsAllowed(b.config.AllowedUsers, msg.FromUserID) {
 			return wb.Reply(ctx, msg, bot.UnauthorizedText)
 		}
 		b.mu.Lock()
-		b.userTokens[msg.FromUserID] = msg.ContextToken
+		b.knownUsers[msg.FromUserID] = struct{}{}
 		b.mu.Unlock()
-		b.handleMessage(ctx, msg)
+		b.handleMessage(ctx, wb, msg)
 		return nil
 	})
 
-	api.RunBotEventLoop(b.eventBus, b.stopCh, &b.wg, func(evt api.SSEEvent) {
-		b.notifyTaskChanges(evt.Data)
-	})
-	if b.logHub != nil {
-		api.RunBotLogLoop(b.logHub, b.stopCh, &b.wg, b.sendLogAlert)
-	}
+	b.core.StartLoops(b.deliverTask, b.sendLogAlert)
 
-	b.wg.Add(1)
+	b.core.WG().Add(1)
 	go func() {
-		defer b.wg.Done()
-		b.runWithReconnect(ctx)
+		defer b.core.WG().Done()
+		b.runWithReconnect(ctx, wb)
 	}()
 
 	log.Infof("[bot-wechat] Starting credential_path=%q", logging.Path(b.config.CredentialPath))
 	return nil
 }
 
-func (b *Bot) runWithReconnect(ctx context.Context) {
+func (b *Bot) runWithReconnect(ctx context.Context, wb *wechat.Bot) {
+	stopCh := b.core.StopCh()
 	for {
 		select {
-		case <-b.stopCh:
+		case <-stopCh:
 			return
 		default:
 		}
 
 		loginCtx, loginCancel := context.WithTimeout(ctx, 2*time.Minute)
-		err := b.wechatBot.Login(loginCtx, func(qrCode string) {
-			// 二维码是可直接渲染扫描的 base64 图像（登录凭据），绝不能进日志
-			// （终端/文件/Web 面板）。只记录接收到的数据大小，便于排查。
+		err := wb.Login(loginCtx, func(qrCode string) {
+			// 二维码是可直接扫描的登录凭据，只记录字节大小避免泄露到日志或 Web 面板。
 			log.Infof("[bot-wechat] Login QR received bytes=%d hint=scan_to_login", len(qrCode))
 		})
 		loginCancel()
 		if err != nil {
 			log.Warnf("[bot-wechat] Login failed retry_after=30s error=%q", err.Error())
 			select {
-			case <-b.stopCh:
+			case <-stopCh:
 				return
 			case <-time.After(30 * time.Second):
 			}
@@ -112,10 +110,10 @@ func (b *Bot) runWithReconnect(ctx context.Context) {
 		}
 		log.Info("[bot-wechat] Logged in")
 
-		b.wechatBot.Run(ctx)
+		wb.Run(ctx)
 
 		select {
-		case <-b.stopCh:
+		case <-stopCh:
 			return
 		case <-time.After(5 * time.Second):
 			log.Warn("[bot-wechat] Connection lost reconnecting=true")
@@ -123,33 +121,22 @@ func (b *Bot) runWithReconnect(ctx context.Context) {
 	}
 }
 
-// Stop 停止 bot
+// Stop 停止 bot。
 func (b *Bot) Stop() {
-	b.stopOnce.Do(func() {
-		if b.cancel != nil {
-			b.cancel()
+	if b.core == nil {
+		return
+	}
+	b.core.Stop(func() {
+		if cancel := b.getCancel(); cancel != nil {
+			cancel()
 		}
-		close(b.stopCh)
-		b.wg.Wait()
-	})
+	}, nil)
 }
 
-// Name 返回 bot 名称
+// Name 返回 bot 名称。
 func (b *Bot) Name() string { return "wechat" }
 
-func (b *Bot) isAllowed(userID string) bool {
-	if len(b.config.AllowedUsers) == 0 {
-		return true
-	}
-	for _, id := range b.config.AllowedUsers {
-		if id == userID {
-			return true
-		}
-	}
-	return false
-}
-
-func (b *Bot) handleMessage(ctx context.Context, msg *wechat.Message) {
+func (b *Bot) handleMessage(ctx context.Context, wb *wechat.Bot, msg *wechat.Message) {
 	text := strings.TrimSpace(msg.Text())
 	if text == "" || !strings.HasPrefix(text, "/") {
 		return
@@ -157,26 +144,18 @@ func (b *Bot) handleMessage(ctx context.Context, msg *wechat.Message) {
 	fields := strings.Fields(text)
 	cmd := strings.TrimPrefix(fields[0], "/")
 	args := strings.Join(fields[1:], " ")
-	switch cmd {
-	case "dl", "download":
-		b.cmdDownload(ctx, msg, args)
-	case "status":
-		b.cmdStatus(ctx, msg, args)
-	case "cancel":
-		b.cmdCancel(ctx, msg, args)
-	case "tasks":
-		b.cmdTasks(ctx, msg)
-	case "stats":
-		b.cmdStats(ctx, msg)
-	case "start", "help":
-		b.cmdHelp(ctx, msg)
-	default:
-		b.wechatBot.Reply(ctx, msg, "Unknown command. Send /help for available commands.")
+	reply := b.core.HandleCommand(msg.FromUserID, cmd, args, b.deliverTask)
+	if err := wb.Reply(ctx, msg, reply); err != nil {
+		log.Warnf("[bot-wechat] Reply failed user_id=%s error=%q", msg.FromUserID, err.Error())
 	}
 }
 
 func (b *Bot) sendText(ctx context.Context, userID, text string) {
-	if err := b.wechatBot.SendTextToUser(ctx, userID, text); err != nil {
+	wb := b.getWeChatBot()
+	if wb == nil {
+		return
+	}
+	if err := wb.SendTextToUser(ctx, userID, text); err != nil {
 		log.Warnf("[bot-wechat] Send message failed user_id=%s error=%q", userID, err.Error())
 	}
 }

@@ -96,6 +96,16 @@ var publicPathPrefixes = []string{
 	"/static/",
 }
 
+// isPublicRequest 检查请求方法与路径是否允许匿名访问。
+// 主题查询接口（GET /api/v1/config/theme(s)）对未登录页面公开，
+// 但修改服务端全局主题（POST /api/v1/config/theme）必须经过认证。
+func isPublicRequest(method, path string) bool {
+	if strings.HasPrefix(path, "/api/v1/config/theme") {
+		return method == http.MethodGet || method == http.MethodHead
+	}
+	return isPublicPath(path)
+}
+
 // isPublicPath 检查路径是否属于公开路径白名单。
 func isPublicPath(path string) bool {
 	// 根路径和所有 SPA 页面路由
@@ -127,6 +137,34 @@ func extractBearerToken(r *http.Request) string {
 	return strings.TrimSpace(auth[len(authBearerPrefix):])
 }
 
+// extractRequestToken 按统一优先级提取认证凭据：Authorization Bearer 头 > ?token= 查询参数。
+func extractRequestToken(r *http.Request) string {
+	if token := extractBearerToken(r); token != "" {
+		return token
+	}
+	return r.URL.Query().Get("token")
+}
+
+// isValidAuthToken 校验给定 token 是否对当前 apiKey 有效（支持 JWT 与原始 API Key）。
+func isValidAuthToken(token, apiKey string) bool {
+	ok, _ := checkAuthToken(token, apiKey)
+	return ok
+}
+
+func checkAuthToken(token, apiKey string) (bool, error) {
+	if apiKey == "" {
+		return true, nil
+	}
+	if token == "" {
+		return false, nil
+	}
+	if token == apiKey {
+		return true, nil
+	}
+	jwtToken, err := validateSessionToken(token, apiKey)
+	return err == nil && jwtToken != nil && jwtToken.Valid, err
+}
+
 // authMiddleware 认证中间件。
 // 当 conf.api_key 为空时放行所有请求（向后兼容）。
 // 当 conf.api_key 非空时，支持两种认证方式：
@@ -138,7 +176,7 @@ func extractBearerToken(r *http.Request) string {
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 公开路径直接放行
-		if isPublicPath(r.URL.Path) {
+		if isPublicRequest(r.Method, r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -162,12 +200,8 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// 尝试从 Authorization 头提取 token
-		token := extractBearerToken(r)
-		// SSE 端点无法设置自定义头，回退到查询参数
-		if token == "" {
-			token = r.URL.Query().Get("token")
-		}
+		// 尝试从 Authorization 头或 ?token= 查询参数提取 token
+		token := extractRequestToken(r)
 
 		if token == "" {
 			log.Debugf("[auth] Token missing method=%s path=%q", r.Method, r.URL.Path)
@@ -188,15 +222,8 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// 方式一：尝试 JWT 验证（首选）
-		jwtToken, jwtErr := validateSessionToken(token, apiKey)
-		if jwtErr == nil && jwtToken != nil && jwtToken.Valid {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		// 方式二：回退到原始 API Key 比较（向后兼容）
-		if token == apiKey {
+		ok, jwtErr := checkAuthToken(token, apiKey)
+		if ok {
 			next.ServeHTTP(w, r)
 			return
 		}

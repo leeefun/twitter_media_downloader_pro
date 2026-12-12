@@ -19,10 +19,6 @@ import (
 
 // ============ 排序字段白名单 ============
 
-// entityDeleteBatchSize 是级联删除时每轮查询实体数（query-until-empty
-// 循环的批大小，避免 count+1 守卫的并发竞态）。
-const entityDeleteBatchSize = 100
-
 var userSortFields = map[string]string{
 	"id":            "id",
 	"screen_name":   "screen_name",
@@ -226,9 +222,7 @@ func (s *Server) handleDBUserDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 级联计数失败必须拒绝整个删除（fail-closed）：若返回 0 继续，则只删
-	// 一条实体、DelUser 事务删剩余行，留下无 journal 的孤儿媒体目录。
-	cascade, err := s.countUserCascade(id)
+	cascade, err := database.CountUserCascade(s.db, id)
 	if err != nil {
 		s.dbWriteError(w, err, "CountUserCascade")
 		return
@@ -236,25 +230,9 @@ func (s *Server) handleDBUserDelete(w http.ResponseWriter, r *http.Request) {
 
 	// 先按实体生命周期（staged removal + journal）删除用户实体目录，
 	// 再删用户行；否则 DelUser 直删行会留下无 journal 的孤儿媒体目录。
-	// 循环查询直到无剩余实体：不依赖 count 精度（并发新建实体可能超过
-	// count+1 守卫），确保全部实体走 staged removal 而不是被 DelUser
-	// 事务直接删行。
-	for {
-		entities, err := database.QueryUserEntities(s.db, "user_id = ?", []interface{}{id}, "", entityDeleteBatchSize, 0)
-		if err != nil {
-			s.dbWriteError(w, err, "QueryUserEntities")
-			return
-		}
-		if len(entities) == 0 {
-			break
-		}
-		for i := range entities {
-			managed := entitypkg.NewUserEntityFromRecord(s.db, &entities[i])
-			if err := managed.Remove(); err != nil {
-				s.writeEntityMutationError(w, err, "Entity", "Entity directory already exists", "RemoveUserEntity")
-				return
-			}
-		}
+	if err := entitypkg.RemoveAllUserEntities(s.db, id); err != nil {
+		s.writeEntityMutationError(w, err, "Entity", "Entity directory already exists", "RemoveUserEntity")
+		return
 	}
 
 	// 链接文件在列表目录里，只删 user_links 行会留下无法追踪的孤儿链接。
@@ -271,9 +249,9 @@ func (s *Server) handleDBUserDelete(w http.ResponseWriter, r *http.Request) {
 
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
 		"message":                "User deleted successfully",
-		"cascade_links":          cascade.linkCount,
-		"cascade_entities":       cascade.entityCount,
-		"cascade_previous_names": cascade.nameCount,
+		"cascade_links":          cascade.LinkCount,
+		"cascade_entities":       cascade.EntityCount,
+		"cascade_previous_names": cascade.NameCount,
 	}))
 }
 
@@ -397,24 +375,9 @@ func (s *Server) handleDBListDelete(w http.ResponseWriter, r *http.Request) {
 
 	// 先按实体生命周期（staged removal + journal）删除列表实体目录；
 	// DelLst 的事务级联只删行，会留下无 journal 的孤儿媒体目录。
-	// 循环查询直到无剩余实体：不依赖 count 精度，确保全部实体走
-	// staged removal 而不是被 DelLst 事务直接删行。
-	for {
-		listEntities, err := database.QueryLstEntities(s.db, "lst_id = ?", []interface{}{id}, "", entityDeleteBatchSize, 0)
-		if err != nil {
-			s.dbWriteError(w, err, "QueryLstEntities")
-			return
-		}
-		if len(listEntities) == 0 {
-			break
-		}
-		for i := range listEntities {
-			managed := entitypkg.NewListEntityFromRecord(s.db, &listEntities[i])
-			if err := managed.Remove(); err != nil {
-				s.writeEntityMutationError(w, err, "List entity", "List entity directory already exists", "RemoveListEntity")
-				return
-			}
-		}
+	if err := entitypkg.RemoveAllListEntities(s.db, id); err != nil {
+		s.writeEntityMutationError(w, err, "List entity", "List entity directory already exists", "RemoveListEntity")
+		return
 	}
 
 	if err := database.DelLst(s.db, id); err != nil {
@@ -636,30 +599,50 @@ func (s *Server) writeEntityMutationErrorWithDetail(w http.ResponseWriter, err e
 	}
 }
 
-// batchLoadNames 批量加载指定表的 id→name 映射，返回 map[int64]string。
-// 用于替代循环内逐条 GetLst/GetLstEntity 查询，消除 N+1 和 nil panic。
-func (s *Server) batchLoadNames(table, idCol, nameCol string, ids []interface{}) map[int64]string {
-	names := make(map[int64]string, len(ids))
-	if len(ids) == 0 {
+// batchLoadListNames 批量加载列表实体关联的列表名称。
+func (s *Server) batchLoadListNames(entities []database.LstEntity) map[uint64]string {
+	names := make(map[uint64]string, len(entities))
+	if s.db == nil || len(entities) == 0 {
 		return names
 	}
-	q := fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s IN (%s)",
-		idCol, nameCol, table, idCol,
-		strings.TrimRight(strings.Repeat("?,", len(ids)), ","))
-	rows, err := s.db.Query(q, ids...)
-	if err != nil {
-		return names
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var name string
-		if err := rows.Scan(&id, &name); err == nil {
-			names[id] = name
+	ids := make([]uint64, 0, len(entities))
+	for i := range entities {
+		if entities[i].LstId >= 0 {
+			ids = append(ids, uint64(entities[i].LstId))
 		}
 	}
-	if err := rows.Err(); err != nil {
-		log.Warnf("[db] Batch name load failed table=%s error=%q", table, err.Error())
+	lists, err := database.GetLstsByIDs(s.db, ids)
+	if err != nil {
+		log.Warnf("[db] Batch list name load failed error=%q", err.Error())
+		return names
+	}
+	for id, lst := range lists {
+		if lst != nil {
+			names[id] = lst.Name
+		}
+	}
+	return names
+}
+
+// batchLoadListEntityNames 批量加载用户链接关联的列表实体名称。
+func (s *Server) batchLoadListEntityNames(links []database.UserLink) map[int]string {
+	names := make(map[int]string, len(links))
+	if s.db == nil || len(links) == 0 {
+		return names
+	}
+	ids := make([]int, 0, len(links))
+	for i := range links {
+		ids = append(ids, int(links[i].ParentLstEntityId))
+	}
+	entities, err := database.GetLstEntitiesByIDs(s.db, ids)
+	if err != nil {
+		log.Warnf("[db] Batch list entity name load failed error=%q", err.Error())
+		return names
+	}
+	for id, ent := range entities {
+		if ent != nil {
+			names[id] = ent.Name
+		}
 	}
 	return names
 }
@@ -702,13 +685,13 @@ func (s *Server) handleDBListEntities(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := make([]DBListEntityItem, len(entities))
-	ids := make([]interface{}, 0, len(entities))
-	for _, e := range entities {
-		ids = append(ids, e.LstId)
-	}
-	lstNames := s.batchLoadNames("lsts", "id", "name", ids)
+	lstNames := s.batchLoadListNames(entities)
 	for i, e := range entities {
-		items[i] = dbLstEntityToItem(&e, lstNames[e.LstId])
+		var lstName string
+		if e.LstId >= 0 {
+			lstName = lstNames[uint64(e.LstId)]
+		}
+		items[i] = dbLstEntityToItem(&e, lstName)
 	}
 
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(pagination.ToResponse(items, total)))
@@ -849,13 +832,9 @@ func (s *Server) handleDBUserLinks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := make([]DBUserLinkItem, len(links))
-	ids := make([]interface{}, 0, len(links))
-	for _, l := range links {
-		ids = append(ids, int64(l.ParentLstEntityId))
-	}
-	entNames := s.batchLoadNames("lst_entities", "id", "name", ids)
+	entNames := s.batchLoadListEntityNames(links)
 	for i, l := range links {
-		items[i] = dbUserLinkToItem(&l, entNames[int64(l.ParentLstEntityId)])
+		items[i] = dbUserLinkToItem(&l, entNames[int(l.ParentLstEntityId)])
 	}
 
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(pagination.ToResponse(items, total)))
@@ -1048,13 +1027,9 @@ func (s *Server) handleDBUserLinksByUserID(w http.ResponseWriter, r *http.Reques
 	}
 
 	items := make([]DBUserLinkItem, len(links))
-	ids := make([]interface{}, 0, len(links))
-	for _, l := range links {
-		ids = append(ids, int64(l.ParentLstEntityId))
-	}
-	entNames := s.batchLoadNames("lst_entities", "id", "name", ids)
+	entNames := s.batchLoadListEntityNames(links)
 	for i, l := range links {
-		items[i] = dbUserLinkToItem(&l, entNames[int64(l.ParentLstEntityId)])
+		items[i] = dbUserLinkToItem(&l, entNames[int(l.ParentLstEntityId)])
 	}
 
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(pagination.ToResponse(items, total)))
@@ -1084,13 +1059,13 @@ func (s *Server) handleDBLstEntitiesByListID(w http.ResponseWriter, r *http.Requ
 	}
 
 	items := make([]DBListEntityItem, len(entities))
-	ids := make([]interface{}, 0, len(entities))
-	for _, e := range entities {
-		ids = append(ids, e.LstId)
-	}
-	lstNames := s.batchLoadNames("lsts", "id", "name", ids)
+	lstNames := s.batchLoadListNames(entities)
 	for i, e := range entities {
-		items[i] = dbLstEntityToItem(&e, lstNames[e.LstId])
+		var lstName string
+		if e.LstId >= 0 {
+			lstName = lstNames[uint64(e.LstId)]
+		}
+		items[i] = dbLstEntityToItem(&e, lstName)
 	}
 
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(pagination.ToResponse(items, total)))
@@ -1098,7 +1073,14 @@ func (s *Server) handleDBLstEntitiesByListID(w http.ResponseWriter, r *http.Requ
 
 // handleDBStats 返回各表记录数
 func (s *Server) handleDBStats(w http.ResponseWriter, _ *http.Request) {
-	tables := []string{"users", "lsts", "user_entities", "lst_entities", "user_links", "user_previous_names"}
+	tables := []string{
+		"users",
+		"lsts",
+		"user_entities",
+		"lst_entities",
+		"user_links",
+		"user_previous_names",
+	}
 
 	stats := make(map[string]int, len(tables))
 	for _, table := range tables {
@@ -1177,13 +1159,6 @@ func (s *Server) handleDBPreviousNames(w http.ResponseWriter, r *http.Request) {
 }
 
 // ============ 辅助函数 ============
-
-func nullInt32(n sql.NullInt32) int32 {
-	if n.Valid {
-		return n.Int32
-	}
-	return 0
-}
 
 // validateFieldName 校验数据库字段 Name 的值，拒绝空串和超长值。
 func validateFieldName(name string) error {

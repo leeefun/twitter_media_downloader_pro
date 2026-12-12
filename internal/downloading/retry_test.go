@@ -82,7 +82,7 @@ func TestRetryFailedTweets_EmptyDumper(t *testing.T) {
 	dumper := NewDumper()
 
 	// Empty dumper should return nil immediately and never touch dependencies
-	summary, err := RetryFailedTweets(ctx, dumper, nil, nil, nil, nil, RuntimeOptions{}, nil)
+	summary, err := RetryFailedTweets(ctx, dumper, nil, nil, nil, RuntimeOptions{}, nil)
 
 	if err != nil {
 		t.Errorf("RetryFailedTweets() with empty dumper should not error: %v", err)
@@ -97,7 +97,7 @@ func TestRetryFailedTweets_EmptyDumperWithProgress(t *testing.T) {
 	dumper := NewDumper()
 	called := false
 
-	summary, err := RetryFailedTweets(ctx, dumper, nil, nil, nil, nil, RuntimeOptions{}, func(progress RetryProgress) {
+	summary, err := RetryFailedTweets(ctx, dumper, nil, nil, nil, RuntimeOptions{}, func(progress RetryProgress) {
 		called = true
 	})
 
@@ -134,7 +134,7 @@ func TestRetryFailedTweets_WithTweets(t *testing.T) {
 	// 2. Build the toretry list from the database records
 	// 3. Fail at BatchDownloadTweet — nil client causes panic
 	ctx := context.Background()
-	_, err := RetryFailedTweets(ctx, dumper, db, nil, nil, nil, RuntimeOptions{}, nil)
+	_, err := RetryFailedTweets(ctx, dumper, db, nil, nil, RuntimeOptions{}, nil)
 
 	// The function either errors at GetTotal (if DB records don't match dumper state)
 	// or panics at BatchDownloadTweet. Either way, it processed past the empty check.
@@ -163,7 +163,7 @@ func TestRetryFailedTweets_WithTweetsAndProgress(t *testing.T) {
 
 	progressCalled := false
 	ctx := context.Background()
-	_, err := RetryFailedTweets(ctx, dumper, db, nil, nil, nil, RuntimeOptions{},
+	_, err := RetryFailedTweets(ctx, dumper, db, nil, nil, RuntimeOptions{},
 		func(progress RetryProgress) {
 			progressCalled = true
 		})
@@ -193,5 +193,21 @@ func TestCountTotalUrls_LargeNumber(t *testing.T) {
 	got := countTotalUrls(tweets)
 	if got != expectedCount {
 		t.Errorf("countTotalUrls() = %d, want %d", got, expectedCount)
+	}
+}
+
+func TestRetryFailedJsonTweets_CleansZeroURLTweetsWhenNothingToRetry(t *testing.T) {
+	dumper := NewJsonDumper()
+	dumper.Push("source.json", "file", &twitter.Tweet{Id: 1001, Urls: nil})
+
+	summary, err := RetryFailedJsonTweets(context.Background(), dumper, nil, nil, RuntimeOptions{}, nil)
+	if err != nil {
+		t.Fatalf("RetryFailedJsonTweets() error = %v", err)
+	}
+	if summary.TotalEntities != 1 || summary.RemainingEntities != 0 {
+		t.Fatalf("RetryFailedJsonTweets() summary = %+v, want TotalEntities=1 RemainingEntities=0", summary)
+	}
+	if dumper.Count() != 0 {
+		t.Fatalf("dumper.Count() = %d, want 0", dumper.Count())
 	}
 }

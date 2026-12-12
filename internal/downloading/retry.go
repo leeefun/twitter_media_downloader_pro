@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sync/atomic"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/jmoiron/sqlx"
 	log "github.com/sirupsen/logrus"
 	"github.com/unkmonster/tmd/internal/downloader"
@@ -24,7 +23,7 @@ type RetrySummary struct {
 	RemainingEntities int
 }
 
-func RetryFailedTweets(ctx context.Context, dumper *TweetDumper, db *sqlx.DB, client *resty.Client, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, progress RetryProgressFunc) (RetrySummary, error) {
+func RetryFailedTweets(ctx context.Context, dumper *TweetDumper, db *sqlx.DB, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, progress RetryProgressFunc) (RetrySummary, error) {
 	if dumper.Count() == 0 {
 		return RetrySummary{}, nil
 	}
@@ -54,7 +53,7 @@ func RetryFailedTweets(ctx context.Context, dumper *TweetDumper, db *sqlx.DB, cl
 	log.Infof("[download] Retry start regular tweets=%d media=%d entities=%d", len(toretry), countTotalUrls(toretry), totalEntities)
 	totalTweets := len(toretry)
 
-	failedSet, completed := downloadRetryBatch(ctx, client, dwn, fileWriter, opts, progress, toretry, totalTweets)
+	failedSet, completed := downloadRetryBatch(ctx, dwn, fileWriter, opts, progress, toretry, totalTweets)
 
 	classifyRetryResults(toretry, failedSet, retryClassifier{
 		resolve: func(pt PackagedTweet) (any, bool, string) {
@@ -107,7 +106,7 @@ func countTotalUrls(tweets []PackagedTweet) int {
 	return count
 }
 
-func RetryFailedJsonTweets(ctx context.Context, dumper *JsonTweetDumper, client *resty.Client, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, progress RetryProgressFunc) (RetrySummary, error) {
+func RetryFailedJsonTweets(ctx context.Context, dumper *JsonTweetDumper, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, progress RetryProgressFunc) (RetrySummary, error) {
 	if dumper.Count() == 0 {
 		return RetrySummary{}, nil
 	}
@@ -115,6 +114,13 @@ func RetryFailedJsonTweets(ctx context.Context, dumper *JsonTweetDumper, client 
 
 	log.Infof("[download] Retry load json entries=%d tweets=%d", totalEntries, dumper.Count())
 	legacy := dumper.GetTotal()
+
+	tweetIDToSource := make(map[uint64]string, len(legacy))
+	for sourcePath, ids := range dumper.set {
+		for id := range ids {
+			tweetIDToSource[id] = sourcePath
+		}
+	}
 
 	toretry := make([]PackagedTweet, 0, len(legacy))
 	noUrlTweetIDs := make([]uint64, 0)
@@ -129,22 +135,27 @@ func RetryFailedJsonTweets(ctx context.Context, dumper *JsonTweetDumper, client 
 		}
 	}
 
-	if len(toretry) == 0 {
-		log.Infof("[download] Retry skip json reason=no_tweets entries=%d", totalEntries)
-		return RetrySummary{}, nil
+	removeNoURLTweets := func() {
+		for _, id := range noUrlTweetIDs {
+			if sp, ok := tweetIDToSource[id]; ok {
+				dumper.Remove(sp, id)
+			}
+		}
 	}
 
-	tweetIDToSource := make(map[uint64]string, len(toretry))
-	for sourcePath, ids := range dumper.set {
-		for id := range ids {
-			tweetIDToSource[id] = sourcePath
-		}
+	if len(toretry) == 0 {
+		removeNoURLTweets()
+		log.Infof("[download] Retry skip json reason=no_tweets entries=%d", totalEntries)
+		return RetrySummary{
+			TotalEntities:     totalEntries,
+			RemainingEntities: dumper.EntryCount(),
+		}, nil
 	}
 
 	log.Infof("[download] Retry start json tweets=%d media=%d entries=%d", len(toretry), countTotalUrls(toretry), totalEntries)
 	totalTweets := len(toretry)
 
-	failedSet, completed := downloadRetryBatch(ctx, client, dwn, fileWriter, opts, progress, toretry, totalTweets)
+	failedSet, completed := downloadRetryBatch(ctx, dwn, fileWriter, opts, progress, toretry, totalTweets)
 
 	classifyRetryResults(toretry, failedSet, retryClassifier{
 		kindLabel: " json",
@@ -172,11 +183,7 @@ func RetryFailedJsonTweets(ctx context.Context, dumper *JsonTweetDumper, client 
 		},
 	})
 
-	for _, id := range noUrlTweetIDs {
-		if sp, ok := tweetIDToSource[id]; ok {
-			dumper.Remove(sp, id)
-		}
-	}
+	removeNoURLTweets()
 
 	summary := RetrySummary{
 		TotalEntities:     totalEntries,
@@ -209,7 +216,7 @@ type retryClassifier struct {
 // tweets that still need retry (failures plus in-flight), decremented as
 // successes complete — previously the json variant reported only in-flight
 // tweets, under-counting failures mid-run.
-func downloadRetryBatch(ctx context.Context, client *resty.Client, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, progress RetryProgressFunc, toretry []PackagedTweet, totalTweets int) (map[uint64]struct{}, int64) {
+func downloadRetryBatch(ctx context.Context, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, progress RetryProgressFunc, toretry []PackagedTweet, totalTweets int) (map[uint64]struct{}, int64) {
 	if progress != nil {
 		progress(RetryProgress{
 			Total:     totalTweets,
@@ -222,7 +229,7 @@ func downloadRetryBatch(ctx context.Context, client *resty.Client, dwn downloade
 	var remaining atomic.Int64
 	remaining.Store(int64(totalTweets))
 
-	newFails := BatchDownloadTweet(ctx, client, true, dwn, fileWriter, opts, func(pt PackagedTweet, failed bool) {
+	newFails := BatchDownloadTweet(ctx, true, dwn, fileWriter, opts, func(pt PackagedTweet, failed bool) {
 		if progress == nil {
 			return
 		}

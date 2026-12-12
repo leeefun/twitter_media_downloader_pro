@@ -1,8 +1,8 @@
 package logging
 
 import (
-	"gopkg.in/natefinch/lumberjack.v2"
 	log "github.com/sirupsen/logrus"
+	"gopkg.in/natefinch/lumberjack.v2"
 )
 
 // NewRotatingWriter 创建 lumberjack 轮转日志写入器。

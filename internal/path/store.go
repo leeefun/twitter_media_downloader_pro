@@ -32,8 +32,8 @@ func NormalizeRoot(root string) (string, error) {
 	return abs, nil
 }
 
-// NewStorePath 创建存储路径
-func NewStorePath(root string) (*StorePath, error) {
+// ResolveStorePath 解析并规范化存储路径结构，不创建磁盘目录。
+func ResolveStorePath(root string) (*StorePath, error) {
 	root, err := NormalizeRoot(root)
 	if err != nil {
 		return nil, err
@@ -44,11 +44,27 @@ func NewStorePath(root string) (*StorePath, error) {
 	sp.DB = filepath.Join(sp.Data, "foo.db")
 	sp.ErrorsPath = filepath.Join(sp.Data, "errors.json")
 	sp.JSONErrorsPath = filepath.Join(sp.Data, "json_errors.json")
+	return sp, nil
+}
 
+// EnsureDirs 创建 StorePath 所需的磁盘目录（Root、Users、Data）。
+func (sp *StorePath) EnsureDirs() error {
 	for _, dir := range []string{sp.Root, sp.Users, sp.Data} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
-			return nil, err
+			return err
 		}
+	}
+	return nil
+}
+
+// NewStorePath 解析存储路径并创建所需目录。
+func NewStorePath(root string) (*StorePath, error) {
+	sp, err := ResolveStorePath(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := sp.EnsureDirs(); err != nil {
+		return nil, err
 	}
 	return sp, nil
 }

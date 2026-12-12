@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -16,10 +15,6 @@ import (
 	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/scheduler"
 )
-
-func logScheduleInvalidBody(err error) {
-	log.Debugf("[schedules] Invalid request body error=%q", err.Error())
-}
 
 func logScheduleOperationFailed(operation, path string, err error) {
 	if path == "" {
@@ -98,13 +93,7 @@ func (s *Server) handleGetSchedulesRaw(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	var entry scheduler.ScheduleEntry
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&entry); err != nil {
-		logScheduleInvalidBody(err)
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "schedules", true, &entry) {
 		return
 	}
 
@@ -153,13 +142,7 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleReplaceSchedules(w http.ResponseWriter, r *http.Request) {
 	var req SchedulesReplaceRequest
-	s.limitJSONBody(w, r, rawContentBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logScheduleInvalidBody(err)
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, rawContentBodyLimit, "schedules", true, &req) {
 		return
 	}
 
@@ -198,13 +181,7 @@ func (s *Server) handleReplaceSchedules(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleUpdateSchedulesRaw(w http.ResponseWriter, r *http.Request) {
 	var req ConfigUpdateRequest
-	s.limitJSONBody(w, r, rawContentBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logScheduleInvalidBody(err)
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, rawContentBodyLimit, "schedules", true, &req) {
 		return
 	}
 
@@ -259,13 +236,7 @@ func (s *Server) handleUpdateSchedulesRaw(w http.ResponseWriter, r *http.Request
 func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var entry scheduler.ScheduleEntry
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&entry); err != nil {
-		logScheduleInvalidBody(err)
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "schedules", true, &entry) {
 		return
 	}
 	if entry.ID != "" && entry.ID != id {
@@ -346,7 +317,7 @@ func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg.Schedules = append(cfg.Schedules[:idx], cfg.Schedules[idx+1:]...)
-	if err := validateScheduleConfig(cfg); err != nil {
+	if err := scheduler.ValidateScheduleConfig(cfg); err != nil {
 		logScheduleValidationFailed("delete", err)
 		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid schedule configuration", err.Error())
 		return
@@ -375,13 +346,7 @@ func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSetScheduleEnabled(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req ScheduleEnabledRequest
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logScheduleInvalidBody(err)
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "schedules", true, &req) {
 		return
 	}
 
@@ -405,7 +370,7 @@ func (s *Server) handleSetScheduleEnabled(w http.ResponseWriter, r *http.Request
 		return
 	}
 	cfg.Schedules[idx].Enabled = req.Enabled
-	if err := validateScheduleConfig(cfg); err != nil {
+	if err := scheduler.ValidateScheduleConfig(cfg); err != nil {
 		logScheduleValidationFailed("set_enabled", err)
 		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid schedule configuration", err.Error())
 		return
@@ -481,19 +446,7 @@ func (s *Server) handleTriggerSchedule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) readScheduleConfigLocked(schedulesPath string) (scheduler.ScheduleConfig, error) {
-	data, err := os.ReadFile(schedulesPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return scheduler.ScheduleConfig{}, nil
-		}
-		return scheduler.ScheduleConfig{}, err
-	}
-
-	var cfg scheduler.ScheduleConfig
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return scheduler.ScheduleConfig{}, fmt.Errorf("invalid YAML format: %w", err)
-	}
-	return normalizeAndValidateScheduleConfig(cfg)
+	return scheduler.LoadScheduleConfig(schedulesPath)
 }
 
 func (s *Server) writeScheduleConfigLocked(schedulesPath string, cfg scheduler.ScheduleConfig) (string, error) {
@@ -501,29 +454,17 @@ func (s *Server) writeScheduleConfigLocked(schedulesPath string, cfg scheduler.S
 	if err != nil {
 		log.Warnf("[schedules] Backup create failed path=%q error=%q", logging.Path(schedulesPath), err.Error())
 	}
-
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return backupName, fmt.Errorf("failed to marshal schedules: %w", err)
-	}
-	if err := os.WriteFile(schedulesPath, data, 0600); err != nil {
-		return backupName, fmt.Errorf("failed to write schedules: %w", err)
-	}
-	return backupName, nil
+	return backupName, scheduler.SaveScheduleConfig(schedulesPath, cfg)
 }
 
 // writeScheduleRawLocked 写回原始字节（raw 编辑器路径），保留用户的注释、
-// 未知字段与排版；仅做备份+落盘，不做 struct 往返。
+// 未知字段与排版；仅做备份+原子落盘，不做 struct 往返。
 func (s *Server) writeScheduleRawLocked(schedulesPath string, content []byte) (string, error) {
 	backupName, err := config.CreateBackup(schedulesPath)
 	if err != nil {
 		log.Warnf("[schedules] Backup create failed path=%q error=%q", logging.Path(schedulesPath), err.Error())
 	}
-
-	if err := os.WriteFile(schedulesPath, content, 0600); err != nil {
-		return backupName, fmt.Errorf("failed to write schedules: %w", err)
-	}
-	return backupName, nil
+	return backupName, scheduler.SaveScheduleRaw(schedulesPath, content)
 }
 
 func (s *Server) reloadSchedulesLocked(schedulesPath string) error {
@@ -542,7 +483,7 @@ func (s *Server) reloadSchedulesLocked(schedulesPath string) error {
 	if err != nil {
 		return fmt.Errorf("scheduler initialization failed: %w", err)
 	}
-	newSched.OnStatusChange = s.handleScheduleStatusChange
+	newSched.SetOnStatusChange(s.handleScheduleStatusChange)
 
 	s.schedulerMu.Lock()
 	if s.scheduler == nil {
@@ -555,7 +496,7 @@ func (s *Server) reloadSchedulesLocked(schedulesPath string) error {
 	}
 	existingSched := s.scheduler
 	s.schedulerMu.Unlock()
-	existingSched.OnStatusChange = s.handleScheduleStatusChange
+	existingSched.SetOnStatusChange(s.handleScheduleStatusChange)
 	if err := existingSched.Reload(); err != nil {
 		return err
 	}
@@ -588,34 +529,6 @@ func normalizeAndValidateScheduleConfig(cfg scheduler.ScheduleConfig) (scheduler
 	return scheduler.ScheduleConfig{Schedules: entries}, nil
 }
 
-// validateScheduleConfig 只做校验不做 ID 自动分配，用于 delete/enable 等局部操作。
-func validateScheduleConfig(cfg scheduler.ScheduleConfig) error {
-	used := make(map[string]struct{}, len(cfg.Schedules))
-	for i, entry := range cfg.Schedules {
-		id := strings.TrimSpace(entry.ID)
-		if id == "" {
-			return fmt.Errorf("schedule #%d (%s): missing id", i+1, entry.Name)
-		}
-		if !scheduler.ScheduleIDPattern.MatchString(id) {
-			return fmt.Errorf("schedule #%d (%s): invalid id %q (use letters, numbers, '_' or '-')", i+1, entry.Name, id)
-		}
-		if _, exists := used[id]; exists {
-			return fmt.Errorf("schedule #%d (%s): duplicate id %q", i+1, entry.Name, id)
-		}
-		used[id] = struct{}{}
-
-		// 条目校验与解析收敛到 scheduler 权威函数；逐条调用并保留真实序号
-		//（不能用单条切片调 ValidateAndParseEntries，其内部恒报 #1）。
-		if err := scheduler.ValidateEntry(entry); err != nil {
-			return fmt.Errorf("schedule #%d (%s): %w", i+1, entry.Name, err)
-		}
-		if _, err := scheduler.ParseSchedule(entry.Schedule); err != nil {
-			return fmt.Errorf("schedule #%d (%s): %w", i+1, entry.Name, err)
-		}
-	}
-	return nil
-}
-
 func findScheduleIndex(entries []scheduler.ScheduleEntry, id string) int {
 	for i, entry := range entries {
 		if entry.ID == id {
@@ -637,13 +550,7 @@ func usedScheduleIDs(entries []scheduler.ScheduleEntry) map[string]struct{} {
 
 func (s *Server) handleValidateSchedule(w http.ResponseWriter, r *http.Request) {
 	var req ScheduleValidateRequest
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		logScheduleInvalidBody(err)
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "schedules", true, &req) {
 		return
 	}
 

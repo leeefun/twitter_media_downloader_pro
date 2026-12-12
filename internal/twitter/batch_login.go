@@ -32,13 +32,11 @@ func BatchLogin(ctx context.Context, opts BatchLoginOptions, cookies []AccountCo
 	mtx := sync.Mutex{}
 	added.Store(master, struct{}{})
 
-	loginOpts := LoginOptions{}
-
 	for i, cookie := range cookies {
 		wg.Add(1)
 		go func(index int) {
 			defer wg.Done()
-			cli, sn, err := LoginWithOptions(ctx, cookie.AuthToken, cookie.Ct0, loginOpts)
+			cli, sn, err := Login(ctx, cookie.AuthToken, cookie.Ct0)
 			if err != nil {
 				msgs[index] = fmt.Sprintf("    - ? %v\n", err)
 				return

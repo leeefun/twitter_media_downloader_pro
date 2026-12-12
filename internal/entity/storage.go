@@ -14,6 +14,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/unkmonster/tmd/internal/database"
+	"github.com/unkmonster/tmd/internal/utils"
 )
 
 const (
@@ -53,29 +54,16 @@ func joinEntityPath(parentDir, name string) (string, error) {
 // 映射到同一目录）或大小写变体共享同一目录；Create 必须拒绝这种冲突，
 // 否则两个实体记录指向同一目录导致媒体混写。
 func entityDirectoryOwnedByAnother(db *sqlx.DB, parentDir, path, ownerKind string, ownerID uint64) (bool, error) {
-	if db == nil {
-		return false, fmt.Errorf("entity database is nil")
-	}
-	type entityRow struct {
-		Kind    string `db:"kind"`
-		OwnerID uint64 `db:"owner_id"`
-		Name    string `db:"name"`
-		Parent  string `db:"parent_dir"`
-	}
-	var rows []entityRow
-	if err := db.Select(&rows, `
-		SELECT 'user' AS kind, user_id AS owner_id, name, parent_dir FROM user_entities WHERE parent_dir=?
-		UNION ALL
-		SELECT 'list' AS kind, lst_id AS owner_id, name, parent_dir FROM lst_entities WHERE parent_dir=?`,
-		parentDir, parentDir); err != nil {
-		return false, fmt.Errorf("load sibling entity paths: %w", err)
+	rows, err := database.ListEntityLocationsByParentDir(db, parentDir)
+	if err != nil {
+		return false, err
 	}
 	target := comparablePath(path)
 	for _, row := range rows {
 		if row.Kind == ownerKind && row.OwnerID == ownerID {
 			continue
 		}
-		sibling, err := storedEntityPath(row.Parent, row.Name)
+		sibling, err := storedEntityPath(row.ParentDir, row.Name)
 		if err != nil {
 			continue
 		}
@@ -148,26 +136,10 @@ func validateWindowsCompatibleName(name string) error {
 		}
 	}
 
-	base := strings.TrimRight(strings.ToUpper(strings.SplitN(name, ".", 2)[0]), " ")
-	reserved := base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" ||
-		base == "CLOCK$" || base == "CONIN$" || base == "CONOUT$" ||
-		isWindowsReservedPortName(base)
-	if reserved {
+	if utils.IsWindowsReservedFileName(name) {
 		return fmt.Errorf("%w: name is reserved on Windows: %q", ErrInvalidName, name)
 	}
 	return nil
-}
-
-func isWindowsReservedPortName(base string) bool {
-	if !strings.HasPrefix(base, "COM") && !strings.HasPrefix(base, "LPT") {
-		return false
-	}
-	switch base[3:] {
-	case "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u00b9", "\u00b2", "\u00b3":
-		return true
-	default:
-		return false
-	}
 }
 
 // StagedDirectoryCleanupResult summarizes startup recovery of interrupted
@@ -184,20 +156,9 @@ type StagedDirectoryCleanupResult struct {
 // are scanned in addition to the configured roots supplied by the caller.
 func CleanupStagedDirectories(db *sqlx.DB, parentDirs ...string) (StagedDirectoryCleanupResult, error) {
 	var result StagedDirectoryCleanupResult
-	if db == nil {
-		return result, fmt.Errorf("entity database is nil")
-	}
-	type storedEntity struct {
-		Name      string `db:"name"`
-		ParentDir string `db:"parent_dir"`
-	}
-	var activeEntities []storedEntity
-	if err := db.Select(&activeEntities, `
-		SELECT name, parent_dir FROM user_entities
-		UNION ALL
-		SELECT name, parent_dir FROM lst_entities
-	`); err != nil {
-		return result, fmt.Errorf("load active entity paths before staged cleanup: %w", err)
+	activeEntities, err := database.ListAllEntityLocations(db)
+	if err != nil {
+		return result, err
 	}
 
 	scanDirs := append([]string(nil), parentDirs...)

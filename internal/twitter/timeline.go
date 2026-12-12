@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 	"github.com/tidwall/gjson"
+	"github.com/unkmonster/tmd/internal/logging"
 )
 
 func fallbackInstructionPath(path string) string {
@@ -36,7 +37,7 @@ func getInstructions(resp []byte, path string) (gjson.Result, error) {
 			return gjson.Result{}, fmt.Errorf("user unavailable: __typename is %s", typeName)
 		}
 		// 简化错误信息，避免输出原始响应数据
-		return gjson.Result{}, fmt.Errorf("unable to get timeline data: the resource may not exist or be private")
+		return gjson.Result{}, fmt.Errorf("%w: unable to get timeline data: the resource may not exist or be private", ErrResourceUnavailable)
 	}
 	return inst, nil
 }
@@ -95,10 +96,10 @@ func getItemContentsFromEntry(entry gjson.Result) ([]gjson.Result, error) {
 
 func getTimelineResp(ctx context.Context, api timelineApi, client *resty.Client) ([]byte, error) {
 	url := makeUrl(api)
-	log.Debugf("[twitter] Timeline request endpoint=%s account=%s", endpointForLog(url), clientNameForLog(client))
+	log.Debugf("[twitter] Timeline request endpoint=%s account=%s", endpointForLog(url), ClientNameForLog(client))
 	body, err := doSingleClientGet(ctx, client, url)
 	if err != nil {
-		log.Debugf("[twitter] Timeline request failed endpoint=%s account=%s error=%q", endpointForLog(url), clientNameForLog(client), errorForLog(err))
+		log.Debugf("[twitter] Timeline request failed endpoint=%s account=%s error=%q", endpointForLog(url), ClientNameForLog(client), logging.RedactError(err))
 		return nil, err
 	}
 	return body, nil
@@ -153,7 +154,7 @@ func parseTimelinePage(resp []byte, instPath string) ([]gjson.Result, string, er
 			if entry.Get("content.entryType").String() != "TimelineTimelineCursor" {
 				contents, err := getItemContentsFromEntry(entry)
 				if err != nil {
-					log.Debugf("[twitter] Timeline entry parse failed error=%q", errorForLog(err))
+					log.Debugf("[twitter] Timeline entry parse failed error=%q", logging.RedactError(err))
 					continue
 				}
 				itemContents = append(itemContents, contents...)
@@ -164,7 +165,7 @@ func parseTimelinePage(resp []byte, instPath string) ([]gjson.Result, string, er
 		for _, moduleItem := range moduleItems.Array() {
 			content, err := getItemContentFromModuleItem(moduleItem)
 			if err != nil {
-				log.Debugf("[twitter] Timeline module parse failed error=%q", errorForLog(err))
+				log.Debugf("[twitter] Timeline module parse failed error=%q", logging.RedactError(err))
 				continue
 			}
 			itemContents = append(itemContents, content)

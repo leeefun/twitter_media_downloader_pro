@@ -11,7 +11,7 @@
         title: '日志',
         sub: '按级别、来源与时间检索日志，或开启实时流跟随最新输出。',
         chipAll: '全部', debug: '调试', info: '信息', warn: '警告', error: '错误',
-        levelLabel: '级别', levelAll: '全部级别', levelGroup: '日志级别筛选',
+        levelGroup: '日志级别筛选',
         qLabel: '关键词', qPlaceholder: '搜索日志内容…',
         domainLabel: '来源', domainPlaceholder: '例如 api',
         rangeLabel: '时间范围', rangeAll: '全部时间', range15m: '最近 15 分钟',
@@ -20,33 +20,29 @@
         pageSizeLabel: '每页条数',
         results: '日志流', total: '共 {n} 条',
         liveCount: '实时 {n} 行',
-        page: '第 {page} / {pages} 页',
         emptyTitle: '没有匹配的日志行',
         emptyHint: '放宽级别、关键词或时间范围后再试，或开启实时流等待新日志。',
         resetFilters: '清除筛选',
         loading: '正在加载日志…',
         loadFailed: '日志加载失败：{msg}',
-        retry: '重试',
         timeRange: '开始时间不能晚于结束时间',
         liveStart: '开启实时', liveStop: '停止实时',
         liveStartTip: '开启后按当前筛选条件跟随最新日志',
         liveOff: '实时未开启', liveConnecting: '实时连接中', liveOn: '实时已连接', liveReconnecting: '实时重连中',
         followLabel: '自动跟随', followTip: '有新日志时保持在最新一行',
-        streamError: '实时连接中断，正在重连…',
         streamLost: '实时连接已停止（连续重试失败）',
         reconnect: '重新连接',
         streamAttempt: '实时连接中断，{n} 秒后重试…',
         needAuth: '需要登录后才能订阅实时日志',
         noSse: '当前浏览器不支持实时推送',
-        export: '导出', exportTip: '导出完整日志文件（不受当前筛选影响）', exportStarted: '已开始导出日志文件',
+        export: '导出', exportTip: '导出完整日志文件（不受当前筛选影响）',
         exportDone: '日志文件已导出',
         exportEmpty: '日志文件为空',
         exportFailed: '导出失败',
-        copyLine: '复制此行', copied: '已复制日志行', copyFailed: '复制失败',
+        copyLine: '复制此行', copied: '已复制日志行',
         copyManual: '浏览器拒绝了自动复制，已选中此行，请按 Ctrl+C',
         openTweet: '在 X 打开推文', openTweetShort: '推文',
         newArrived: '{n} 条新日志',
-        latest: '跳到最新', prev: '上一页', next: '下一页',
         levelTitle: '级别 {level}'
       }
     },
@@ -55,7 +51,7 @@
         title: 'Logs',
         sub: 'Search logs by level, source and time range, or go live and follow the newest output.',
         chipAll: 'All', debug: 'Debug', info: 'Info', warn: 'Warn', error: 'Error',
-        levelLabel: 'Level', levelAll: 'All levels', levelGroup: 'Filter by log level',
+        levelGroup: 'Filter by log level',
         qLabel: 'Keyword', qPlaceholder: 'Search log content…',
         domainLabel: 'Source', domainPlaceholder: 'e.g. api',
         rangeLabel: 'Time range', rangeAll: 'All time', range15m: 'Last 15 min',
@@ -64,33 +60,29 @@
         pageSizeLabel: 'Page size',
         results: 'Log stream', total: '{n} total',
         liveCount: 'live {n} lines',
-        page: 'Page {page} / {pages}',
         emptyTitle: 'No log lines match',
         emptyHint: 'Loosen the level, keyword or time range, or go live and wait for new output.',
         resetFilters: 'Clear filters',
         loading: 'Loading logs…',
         loadFailed: 'Could not load logs: {msg}',
-        retry: 'Retry',
         timeRange: 'Start time cannot be later than end time',
         liveStart: 'Go live', liveStop: 'Stop live',
         liveStartTip: 'Follow new logs with the current filters',
         liveOff: 'Live off', liveConnecting: 'Live connecting', liveOn: 'Live on', liveReconnecting: 'Live reconnecting',
         followLabel: 'Auto-follow', followTip: 'Stay on the newest line as logs arrive',
-        streamError: 'Live stream disconnected, reconnecting…',
         streamLost: 'Live stream stopped after repeated failures',
         reconnect: 'Reconnect',
         streamAttempt: 'Live stream disconnected; retrying in {n}s…',
         needAuth: 'Sign in before subscribing to the live log stream',
         noSse: 'This browser does not support live streaming',
-        export: 'Export', exportTip: 'Download the full log file (filters do not apply)', exportStarted: 'Log download started',
+        export: 'Export', exportTip: 'Download the full log file (filters do not apply)',
         exportDone: 'Log file downloaded',
         exportEmpty: 'The log file is empty',
         exportFailed: 'Export failed',
-        copyLine: 'Copy line', copied: 'Log line copied', copyFailed: 'Copy failed',
+        copyLine: 'Copy line', copied: 'Log line copied',
         copyManual: 'Automatic copy was blocked; this line is selected — press Ctrl+C',
         openTweet: 'Open tweet on X', openTweetShort: 'Post',
         newArrived: '{n} new lines',
-        latest: 'Jump to latest', prev: 'Previous', next: 'Next',
         levelTitle: 'Level {level}'
       }
     }
@@ -106,6 +98,8 @@
   var host = null;
   var reqSeq = 0;
   var renderTimer = null;
+  var unbindPager = null;
+  var wasLive = false;
   var cache = { countsKey: '', streamKey: '', loaded: false };
   var filters = { level: 'all', q: '', domain: '', range: '', start: '', end: '', pageSize: 100, page: 1 };
   var view = { rows: [], total: 0, page: 1, totalPages: 1, stats: { all: 0, debug: 0, info: 0, warn: 0, error: 0 } };
@@ -140,11 +134,10 @@
       '#view-logs .logfilters__custom{display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
       '#view-logs .logbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;color:var(--muted);font-size:12px}',
       '#view-logs .lognew{position:sticky;top:8px;z-index:3;display:flex;justify-content:center;margin:0 0 8px;pointer-events:none}',
-      '#view-logs .lognew .btn{pointer-events:auto;box-shadow:var(--shadow-md,0 6px 18px rgba(0,0,0,.18))}',
+      '#view-logs .lognew .btn{pointer-events:auto;box-shadow:var(--shadow-md)}',
       '#view-logs .logbar__spacer{flex:1 1 auto}',
       '#view-logs .logbar .switch{min-height:32px}',
       '#view-logs .logbox{padding:6px 8px;max-height:64vh;overscroll-behavior:contain}',
-      ,
       '#view-logs .logline{display:grid;grid-template-columns:74px 48px minmax(0,1fr) auto;grid-template-areas:"t l b c";gap:8px;align-items:start;padding:2px 6px;border-radius:6px}',
       '#view-logs .logline:hover{background:var(--surface-3)}',
       '#view-logs .logline__time{grid-area:t;color:var(--muted);font-size:11.5px;line-height:1.75;font-variant-numeric:tabular-nums;white-space:nowrap}',
@@ -447,7 +440,7 @@
         '</div>' +
         '<div class="notice notice--warn" data-role="stream" hidden></div>' +
         '<div class="lognew" data-role="newbar" hidden>' +
-          '<button type="button" class="btn btn--primary btn--sm" data-role="show-new" data-i18n-aria="logs.newArrived" aria-label=""></button>' +
+          '<button type="button" class="btn btn--primary btn--sm" data-role="show-new" aria-label=""></button>' +
         '</div>' +
         '<div class="empty" data-role="empty" hidden></div>' +
         '<div class="logbox" data-role="logbox" hidden></div>' +
@@ -915,7 +908,7 @@
       if (!live || !host) return;
       closeStream();
       var retry = (T.state && T.state.auth === 'required' && T.token())
-        ? T.api.post('/api/v1/auth/refresh').catch(function () { return null; })
+        ? T.refreshToken().catch(function () { return null; })
         : Promise.resolve(null);
       retry.then(function () { if (live && host) openStream(); });
     }, delay);
@@ -934,43 +927,28 @@
       return;
     }
     exporting = true;
-    if (btn) btn.disabled = true;
+    T.setBusy(btn, true);
 
-    function download(attempt) {
-      var headers = {};
-      var token = T.token();
-      if (token) headers.Authorization = 'Bearer ' + token;
-      return fetch('/api/v1/logs/export', { headers: headers }).then(function (res) {
-        if (res.status === 401 && attempt === 0) {
-          return T.api.post('/api/v1/auth/refresh').then(function () { return download(1); });
-        }
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        var disposition = res.headers.get('Content-Disposition') || '';
-        return res.blob().then(function (blob) {
-          if (!blob.size) { T.toast('info', t('exportEmpty')); return; }
-          var match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition);
-          var name = match ? decodeURIComponent(match[1].replace(/"/g, '')) : 'tmd.log';
-          var url = URL.createObjectURL(blob);
-          var link = document.createElement('a');
-          link.href = url;
-          link.download = name;
-          link.rel = 'noopener';
-          link.style.display = 'none';
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-          T.toast('success', t('exportDone'));
-        });
-      });
-    }
-
-    download(0).catch(function (err) {
+    T.api.fetchBlob('/api/v1/logs/export', { timeout: 60000 }).then(function (res) {
+      if (!res.blob || !res.blob.size) { T.toast('info', t('exportEmpty')); return; }
+      var name = res.filename || 'tmd.log';
+      var url = URL.createObjectURL(res.blob);
+      var link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      link.rel = 'noopener';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      T.toast('success', t('exportDone'));
+    }).catch(function (err) {
       if (err && err.status === 401) return;
       T.toast('error', t('exportFailed') + (err && err.message ? ' · ' + err.message : ''));
     }).then(function () {
       exporting = false;
-      if (btn) btn.disabled = false;
+      T.setBusy(btn, false);
     });
   }
 
@@ -1086,49 +1064,17 @@
       setLevel(chipEl.getAttribute('data-level'));
       return;
     }
-    var copyIdEl = target.closest('[data-copy-id]');
-    if (copyIdEl && host.contains(copyIdEl)) {
-      copyTweetId(num(copyIdEl.getAttribute('data-copy-id'), -1), copyIdEl);
-      return;
-    }
     var copyEl = target.closest('[data-copy]');
     if (copyEl && host.contains(copyEl)) {
       copyLine(num(copyEl.getAttribute('data-copy'), -1), copyEl);
-      return;
-    }
-    // 分页器来自 T.pagerHtml，动作统一走 data-act。
-    var pageBtn = target.closest('[data-act="prev"], [data-act="next"], [data-act="page"], [data-act="latest"]');
-    if (pageBtn && host.contains(pageBtn)) {
-      var pagerAction = pageBtn.getAttribute('data-act');
-      var totalPages = Math.max(1, num(view.totalPages, 1));
-      if (pagerAction === 'prev') {
-        if (num(view.page, 1) <= 1) return;
-        filters.page = num(view.page, 1) - 1;
-        fetchLogs();
-      } else if (pagerAction === 'next') {
-        if (num(view.page, 1) >= totalPages) return;
-        filters.page = num(view.page, 1) + 1;
-        fetchLogs();
-      } else if (pagerAction === 'page') {
-        var targetPage = num(pageBtn.getAttribute('data-page'), 1);
-        if (targetPage === num(view.page, 1)) return;
-        filters.page = targetPage;
-        fetchLogs();
-      } else {
-        filters.page = 1;
-        fetchLogs().then(function () {
-          var box = host && host.querySelector('[data-role="logbox"]');
-          if (box) box.scrollTop = 0;
-        });
-      }
       return;
     }
     var btn = target.closest('[data-role]');
     if (!btn || !host.contains(btn)) return;
     var role = btn.getAttribute('data-role');
     if (role === 'refresh') {
-      btn.disabled = true;
-      refresh().then(function () { btn.disabled = false; }, function () { btn.disabled = false; });
+      T.setBusy(btn, true);
+      refresh().then(function () { T.setBusy(btn, false); }, function () { T.setBusy(btn, false); });
     } else if (role === 'live' || role === 'empty-live') {
       if (!live) startLive();
       else if (role === 'live') stopLive(false);
@@ -1150,6 +1096,41 @@
     host.addEventListener('click', onClick);
     host.addEventListener('change', onChange);
     host.addEventListener('input', onInput);
+    unbindPager = T.bindPager(host.querySelector('[data-role="pager"]'), {
+      onPrev: function () {
+        if (num(view.page, 1) <= 1) return;
+        filters.page = num(view.page, 1) - 1;
+        fetchLogs();
+      },
+      onNext: function () {
+        var totalPages = Math.max(1, num(view.totalPages, 1));
+        if (num(view.page, 1) >= totalPages) return;
+        filters.page = num(view.page, 1) + 1;
+        fetchLogs();
+      },
+      onPage: function (page) {
+        var targetPage = num(page, 1);
+        if (targetPage === num(view.page, 1)) return;
+        filters.page = targetPage;
+        fetchLogs();
+      },
+      onLatest: function () {
+        filters.page = 1;
+        fetchLogs().then(function () {
+          var box = host && host.querySelector('[data-role="logbox"]');
+          if (box) box.scrollTop = 0;
+        });
+      },
+      onJump: function (value) {
+        var totalPages = Math.max(1, num(view.totalPages, 1));
+        var targetPage = num(value, 1);
+        if (targetPage < 1) targetPage = 1;
+        if (targetPage > totalPages) targetPage = totalPages;
+        if (targetPage === num(view.page, 1)) return;
+        filters.page = targetPage;
+        fetchLogs();
+      }
+    });
   }
 
   function unbind() {
@@ -1157,6 +1138,7 @@
     host.removeEventListener('click', onClick);
     host.removeEventListener('change', onChange);
     host.removeEventListener('input', onInput);
+    if (unbindPager) { unbindPager(); unbindPager = null; }
   }
 
   /* ---------------- view registration ---------------- */
@@ -1164,6 +1146,7 @@
   T.views.register('logs', {
     mount: function (root) {
       host = root;
+      wasLive = false;
       stopLive(true);
       injectStyle();
       host.innerHTML = markup();
@@ -1181,7 +1164,19 @@
       refresh();
       return {
         refresh: refresh,
+        onHide: function () {
+          wasLive = live;
+          stopLive(true);
+          if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }
+        },
+        onShow: function () {
+          if (wasLive) {
+            wasLive = false;
+            startLive();
+          }
+        },
         destroy: function () {
+          wasLive = false;
           stopLive(true);
           unbind();
           if (renderTimer) { clearTimeout(renderTimer); renderTimer = null; }

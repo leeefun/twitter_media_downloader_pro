@@ -127,10 +127,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Extract API Key
-	token := extractBearerToken(r)
-	if token == "" {
-		token = r.URL.Query().Get("token")
-	}
+	token := extractRequestToken(r)
 	if token == "" {
 		s.writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
@@ -181,10 +178,7 @@ func (s *Server) handleAuthRefresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tokenStr := extractBearerToken(r)
-	if tokenStr == "" {
-		tokenStr = r.URL.Query().Get("token")
-	}
+	tokenStr := extractRequestToken(r)
 	if tokenStr == "" {
 		s.writeError(w, http.StatusUnauthorized, "unauthorized")
 		return
@@ -255,10 +249,7 @@ func (s *Server) handleAuthCheck(w http.ResponseWriter, r *http.Request) {
 
 	authEnabled := apiKey != ""
 
-	tokenStr := extractBearerToken(r)
-	if tokenStr == "" {
-		tokenStr = r.URL.Query().Get("token")
-	}
+	tokenStr := extractRequestToken(r)
 
 	if tokenStr == "" {
 		s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{

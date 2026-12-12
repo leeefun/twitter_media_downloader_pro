@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -16,6 +15,9 @@ import (
 )
 
 func (s *Server) handleGetCookiesRaw(w http.ResponseWriter, _ *http.Request) {
+	s.cookiesMu.Lock()
+	defer s.cookiesMu.Unlock()
+
 	cookiesPath := filepath.Join(s.appRootPath, "additional_cookies.yaml")
 	data, err := os.ReadFile(cookiesPath)
 	if err != nil {
@@ -41,13 +43,7 @@ func (s *Server) handleGetCookiesRaw(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleUpdateCookiesRaw(w http.ResponseWriter, r *http.Request) {
 	var req ConfigUpdateRequest
-	s.limitJSONBody(w, r, rawContentBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[cookies] Invalid request body operation=update_raw error=%q", err.Error())
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, rawContentBodyLimit, "cookies", true, &req) {
 		return
 	}
 
@@ -78,26 +74,16 @@ func (s *Server) handleUpdateCookiesRaw(w http.ResponseWriter, r *http.Request) 
 
 	cookiesPath := filepath.Join(s.appRootPath, "additional_cookies.yaml")
 
-	backupName, err := config.CreateBackup(cookiesPath)
-	if err != nil {
-		log.Warnf("[cookies] Backup create failed path=%q error=%q", logging.Path(cookiesPath), err.Error())
-	}
+	s.cookiesMu.Lock()
+	defer s.cookiesMu.Unlock()
 
-	if err := config.WriteAdditionalCookies(cookiesPath, testCookies); err != nil {
-		log.Errorf("[cookies] Write failed operation=update_raw path=%q error=%q", logging.Path(cookiesPath), err.Error())
-		s.writeErrorDetail(w, http.StatusInternalServerError, "Failed to write cookies", err.Error())
-		return
-	}
-
-	log.Infof("[cookies] Saved operation=update_raw path=%q backup=%q accounts=%d", logging.Path(cookiesPath), logging.Path(backupName), len(testCookies))
-
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
-		"message": "Additional cookies saved successfully. Please restart TMD manually for changes to take effect.",
-		"backup":  backupName,
-	}))
+	s.commitCookiesLocked(w, cookiesPath, testCookies, "update_raw")
 }
 
 func (s *Server) handleGetCookies(w http.ResponseWriter, _ *http.Request) {
+	s.cookiesMu.Lock()
+	defer s.cookiesMu.Unlock()
+
 	cookiesPath := filepath.Join(s.appRootPath, "additional_cookies.yaml")
 	exists := true
 
@@ -132,17 +118,14 @@ func (s *Server) handleGetCookies(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleSaveCookies(w http.ResponseWriter, r *http.Request) {
 	var req CookiesSaveRequest
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[cookies] Invalid request body operation=save_fields error=%q", err.Error())
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "cookies", true, &req) {
 		return
 	}
 
 	cookiesPath := filepath.Join(s.appRootPath, "additional_cookies.yaml")
+
+	s.cookiesMu.Lock()
+	defer s.cookiesMu.Unlock()
 
 	existingCookies, err := config.ReadAdditionalCookies(cookiesPath)
 	if err != nil {
@@ -185,18 +168,22 @@ func (s *Server) handleSaveCookies(w http.ResponseWriter, r *http.Request) {
 			Ct0:       ct0,
 		})
 	}
+	s.commitCookiesLocked(w, cookiesPath, cookies, "save_fields")
+}
+
+func (s *Server) commitCookiesLocked(w http.ResponseWriter, cookiesPath string, cookies []*config.Cookie, op string) {
 	backupName, err := config.CreateBackup(cookiesPath)
 	if err != nil {
 		log.Warnf("[cookies] Backup create failed path=%q error=%q", logging.Path(cookiesPath), err.Error())
 	}
 
 	if err := config.WriteAdditionalCookies(cookiesPath, cookies); err != nil {
-		log.Errorf("[cookies] Write failed operation=save_fields path=%q error=%q", logging.Path(cookiesPath), err.Error())
+		log.Errorf("[cookies] Write failed operation=%s path=%q error=%q", op, logging.Path(cookiesPath), err.Error())
 		s.writeErrorDetail(w, http.StatusInternalServerError, "Failed to save cookies", err.Error())
 		return
 	}
 
-	log.Infof("[cookies] Saved operation=save_fields path=%q backup=%q accounts=%d", logging.Path(cookiesPath), logging.Path(backupName), len(cookies))
+	log.Infof("[cookies] Saved operation=%s path=%q backup=%q accounts=%d", op, logging.Path(cookiesPath), logging.Path(backupName), len(cookies))
 
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
 		"message": "Additional cookies saved successfully. Please restart TMD manually for changes to take effect.",

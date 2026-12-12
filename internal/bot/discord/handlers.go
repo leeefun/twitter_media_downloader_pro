@@ -1,13 +1,15 @@
 package discord
 
 import (
+	"errors"
+
 	"github.com/bwmarrin/discordgo"
+	log "github.com/sirupsen/logrus"
 
 	"github.com/unkmonster/tmd/internal/bot"
 )
 
-// registerCommands 注册全局 slash commands
-func (b *Bot) registerCommands() error {
+func (b *Bot) registerCommands(session *discordgo.Session) error {
 	commands := []*discordgo.ApplicationCommand{
 		{
 			Name:        "dl",
@@ -94,19 +96,18 @@ func (b *Bot) registerCommands() error {
 		},
 	}
 
-	_, err := b.session.ApplicationCommandBulkOverwrite(b.session.State.User.ID, "", commands)
+	_, err := session.ApplicationCommandBulkOverwrite(session.State.User.ID, "", commands)
 	return err
 }
 
-// handleInteraction 处理 slash command 交互
 func (b *Bot) handleInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if i.Type != discordgo.InteractionApplicationCommand {
 		return
 	}
 
 	data := i.ApplicationCommandData()
-	if !b.isAllowed(userIDFromInteraction(i)) {
-		s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+	if !bot.IsAllowed(b.config.AllowedUsers, userIDFromInteraction(i)) {
+		_ = s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionResponseChannelMessageWithSource,
 			Data: &discordgo.InteractionResponseData{
 				Content: bot.UnauthorizedText,
@@ -116,23 +117,66 @@ func (b *Bot) handleInteraction(s *discordgo.Session, i *discordgo.InteractionCr
 		return
 	}
 
-	switch data.Name {
-	case "dl":
-		b.cmdDownload(s, i, data)
-	case "status":
-		b.cmdStatus(s, i, data)
-	case "cancel":
-		b.cmdCancel(s, i, data)
-	case "tasks":
-		b.cmdTasks(s, i)
-	case "stats":
-		b.cmdStats(s, i)
-	case "help":
-		b.cmdHelp(s, i)
+	if data.Name == "dl" {
+		b.respond(s, i, b.handleDownloadInteraction(i.ChannelID, data))
+		return
+	}
+
+	var arg string
+	if len(data.Options) > 0 {
+		arg = data.Options[0].StringValue()
+	}
+	b.respond(s, i, b.core.HandleCommand(i.ChannelID, data.Name, arg, b.deliverTask))
+}
+
+func (b *Bot) handleDownloadInteraction(channelID string, data discordgo.ApplicationCommandInteractionData) string {
+	var dlType, target string
+	var flags bot.DownloadOptions
+	for _, opt := range data.Options {
+		switch opt.Name {
+		case "type":
+			dlType = opt.StringValue()
+		case "target":
+			target = opt.StringValue()
+		case "auto_follow":
+			flags.AutoFollow = opt.BoolValue()
+		case "follow_members":
+			flags.FollowMembers = opt.BoolValue()
+		case "skip_profile":
+			flags.SkipProfile = opt.BoolValue()
+		case "no_retry":
+			flags.NoRetry = opt.BoolValue()
+		}
+	}
+	kind, ok := bot.KindFromString(dlType)
+	if !ok {
+		return bot.UsageDownloadShort
+	}
+	req, err := bot.NewDownloadRequest(kind, target, flags)
+	if err != nil {
+		if errors.Is(err, bot.ErrInvalidListID) {
+			return bot.InvalidListIDText
+		}
+		if errors.Is(err, bot.ErrInvalidScreenName) {
+			return bot.InvalidScreenNameText
+		}
+		return bot.UsageDownloadShort
+	}
+	return b.core.HandleDownload(channelID, req, b.deliverTask)
+}
+
+func (b *Bot) respond(s *discordgo.Session, i *discordgo.InteractionCreate, content string) {
+	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: content,
+		},
+	}); err != nil {
+		log.Warnf("[bot-discord] Respond failed error=%q", err.Error())
 	}
 }
 
-// userIDFromInteraction 安全获取用户 ID，兼容频道和私聊
+// userIDFromInteraction 安全获取用户 ID，兼容频道和私聊。
 func userIDFromInteraction(i *discordgo.InteractionCreate) string {
 	if i.Member != nil && i.Member.User != nil {
 		return i.Member.User.ID
@@ -141,16 +185,4 @@ func userIDFromInteraction(i *discordgo.InteractionCreate) string {
 		return i.User.ID
 	}
 	return ""
-}
-
-func (b *Bot) isAllowed(userID string) bool {
-	if len(b.config.AllowedUsers) == 0 {
-		return true
-	}
-	for _, id := range b.config.AllowedUsers {
-		if id == userID {
-			return true
-		}
-	}
-	return false
 }

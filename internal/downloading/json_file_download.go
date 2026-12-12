@@ -7,10 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	log "github.com/sirupsen/logrus"
 	"github.com/unkmonster/tmd/internal/downloader"
 	"github.com/unkmonster/tmd/internal/logging"
@@ -18,8 +16,7 @@ import (
 	"github.com/unkmonster/tmd/internal/twitter"
 )
 
-// ThirdPartyTweetEntry 第三方工具导出的推文条目（对应 twitter-搜索结果-xxx.json 格式）
-// 只包含实际需要的字段
+// ThirdPartyTweetEntry 第三方工具导出的推文条目（对应 twitter-搜索结果-xxx.json 格式）。
 type ThirdPartyTweetEntry struct {
 	ID         string            `json:"id"`
 	CreatedAt  string            `json:"created_at"`
@@ -27,16 +24,15 @@ type ThirdPartyTweetEntry struct {
 	ScreenName string            `json:"screen_name"`
 	Name       string            `json:"name"`
 	Media      []ThirdPartyMedia `json:"media"`
-	Metadata   json.RawMessage   `json:"metadata"` // 原始 metadata JSON（用于保存完整推文信息）
+	Metadata   json.RawMessage   `json:"metadata"`
 }
 
-// ThirdPartyMedia 第三方工具导出的媒体信息
-// 只使用 Original 字段作为下载链接
+// ThirdPartyMedia 第三方工具导出的媒体信息。
 type ThirdPartyMedia struct {
-	Original string `json:"original"` // 原图/视频链接（唯一需要的字段）
+	Original string `json:"original"`
 }
 
-// ThirdPartyTweetResult 单个 JSON 文件下载结果
+// ThirdPartyTweetResult 单个 JSON 文件下载结果。
 type ThirdPartyTweetResult struct {
 	Path       string        `json:"path"`
 	Success    bool          `json:"success"`
@@ -45,8 +41,6 @@ type ThirdPartyTweetResult struct {
 	Duration   time.Duration `json:"duration"`
 }
 
-// parseThirdPartyTweetFile 读取并解析第三方推文 JSON 文件。
-// 支持推文搜索结果格式（包含 media 数组）。
 func parseThirdPartyTweetFile(path string) ([]ThirdPartyTweetEntry, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -61,9 +55,6 @@ func parseThirdPartyTweetFile(path string) ([]ThirdPartyTweetEntry, error) {
 	return entries, nil
 }
 
-// convertToTwitterTweet 将第三方推文条目转换为 twitter.Tweet，
-// 使其能够通过 BatchDownloadTweet 进行统一处理（复用 -user/-jsonfolder 的下载逻辑）。
-// 同时将新格式的 metadata 转换为旧格式（兼容 TMD）。
 func convertToTwitterTweet(entry ThirdPartyTweetEntry) *twitter.Tweet {
 	tweetID, _ := strconv.ParseUint(entry.ID, 10, 64)
 
@@ -74,7 +65,6 @@ func convertToTwitterTweet(entry ThirdPartyTweetEntry) *twitter.Tweet {
 		}
 	}
 
-	// 转换 metadata 为兼容格式（新格式 → 旧格式）
 	cleanedMetadata := entry.Metadata
 	if converted, err := ConvertThirdPartyTweetJSON(entry.Metadata); err == nil {
 		cleanedMetadata = converted
@@ -91,121 +81,101 @@ func convertToTwitterTweet(entry ThirdPartyTweetEntry) *twitter.Tweet {
 			ScreenName: entry.ScreenName,
 		},
 		CreatedAt: parseTwitterDate(entry.CreatedAt),
-		RawJSON:   string(cleanedMetadata), // 使用转换后的 metadata
+		RawJSON:   string(cleanedMetadata),
 	}
 }
 
-// DownloadThirdPartyTweets 并发处理多个第三方工具导出的推文 JSON 文件，
-// 通过 convertToTwitterTweet 转换后使用 BatchDownloadTweet 统一处理，
-// 复用 -user/-jsonfolder 的完整下载逻辑（文件命名、并发控制、重试、txt/json保存）。
-// usersDir 应该是 pathHelper.Users（即 Root/users）
+// runJsonSourceBatch 顺序遍历 JSON 来源文件/目录，内部由 BatchDownloadTweet 调度推文并发下载，
+// 避免外层与内层并发叠加产生平方级 worker 数量。
+func runJsonSourceBatch[R any](
+	ctx context.Context,
+	dwn downloader.Downloader,
+	fileWriter downloader.FileWriter,
+	opts RuntimeOptions,
+	skipLoongTweet bool,
+	paths []string,
+	process func(sourcePath string, download func([]PackagedTweet) []PackagedTweet) (R, []JsonPackagedTweet),
+) ([]R, map[string][]JsonPackagedTweet) {
+	results := make([]R, 0, len(paths))
+	failedBySource := make(map[string][]JsonPackagedTweet)
+	download := func(pts []PackagedTweet) []PackagedTweet {
+		return BatchDownloadTweet(ctx, skipLoongTweet, dwn, fileWriter, opts, nil, pts...)
+	}
+
+	for _, sourcePath := range paths {
+		if ctx.Err() != nil {
+			break
+		}
+		res, failed := process(sourcePath, download)
+		results = append(results, res)
+		if len(failed) > 0 {
+			failedBySource[sourcePath] = append(failedBySource[sourcePath], failed...)
+		}
+	}
+	return results, failedBySource
+}
+
+func collectFailedJsonTweets(failedTweets []PackagedTweet) []JsonPackagedTweet {
+	if len(failedTweets) == 0 {
+		return nil
+	}
+	out := make([]JsonPackagedTweet, 0, len(failedTweets))
+	for _, ft := range failedTweets {
+		if jpt, ok := ft.(JsonPackagedTweet); ok && jpt.Tweet != nil {
+			out = append(out, jpt)
+		}
+	}
+	return out
+}
+
+// DownloadThirdPartyTweets 处理多个第三方工具导出的推文 JSON 文件，
+// 转换为 twitter.Tweet 后复用 BatchDownloadTweet 完成下载与元数据落盘。
 func DownloadThirdPartyTweets(
 	ctx context.Context,
-	client *resty.Client,
 	usersDir string,
 	dwn downloader.Downloader,
 	fileWriter downloader.FileWriter,
 	opts RuntimeOptions,
 	filePaths ...string,
 ) ([]ThirdPartyTweetResult, map[string][]JsonPackagedTweet) {
-	results := make([]ThirdPartyTweetResult, 0, len(filePaths))
-	failedBySource := make(map[string][]JsonPackagedTweet)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	// 限制并发处理的文件数，避免大量文件同时启动 goroutine + 内部 BatchDownloadTweet 并发叠加
-	maxConcurrent := opts.normalizedMaxDownloadRoutine()
-	if maxConcurrent < 1 {
-		maxConcurrent = 1
-	}
-	sem := make(chan struct{}, maxConcurrent)
-
-	for _, filePath := range filePaths {
-		wg.Add(1)
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			wg.Done()
-			continue
-		}
-		go func(fp string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			start := time.Now()
-
-			result := ThirdPartyTweetResult{Path: fp}
-			entries, err := parseThirdPartyTweetFile(fp)
-			if err != nil {
-				result.Error = err.Error()
-				result.Duration = time.Since(start)
-				mu.Lock()
-				results = append(results, result)
-				mu.Unlock()
-				return
-			}
-
-			if len(entries) == 0 {
-				result.Success = true
-				result.Duration = time.Since(start)
-				mu.Lock()
-				results = append(results, result)
-				mu.Unlock()
-				return
-			}
-
-			// 转换为 twitter.Tweet 并打包为 PackagedTweet
-			// 每个推文有自己的用户目录，按用户分组保存
-			pts := make([]PackagedTweet, 0, len(entries))
-			for i := range entries {
-				tweet := convertToTwitterTweet(entries[i])
-
-				// 构建用户目录：usersDir/{ sanitizedUserName }/
-				userDir := filepath.Join(usersDir, naming.UserDirTitle(entries[i].Name, entries[i].ScreenName, opts.normalizedMaxFileNameLen()))
-				if err := os.MkdirAll(userDir, 0755); err != nil {
-					log.Warnf("[jsonfile] User directory failed tweet_id=%s path=%q error=%q", entries[i].ID, logging.Path(userDir), err.Error())
-				}
-
-				pts = append(pts, JsonPackagedTweet{Tweet: tweet, Dir: userDir})
-			}
-
-			// 统计媒体文件总数（用于结果报告）
-			totalMedia := 0
-			for _, pt := range pts {
-				totalMedia += len(pt.GetTweet().Urls)
-			}
-
-			// 使用 BatchDownloadTweet 统一处理下载
-			// skipLoongTweet=false：需要保存 txt 和 json 元数据文件
-			failedTweets := BatchDownloadTweet(ctx, client, false, dwn, fileWriter, opts, nil, pts...)
-
-			result.Success = len(failedTweets) == 0
-			result.MediaCount = totalMedia
+	return runJsonSourceBatch(ctx, dwn, fileWriter, opts, false, filePaths, func(fp string, download func([]PackagedTweet) []PackagedTweet) (ThirdPartyTweetResult, []JsonPackagedTweet) {
+		start := time.Now()
+		result := ThirdPartyTweetResult{Path: fp}
+		entries, err := parseThirdPartyTweetFile(fp)
+		if err != nil {
+			result.Error = err.Error()
 			result.Duration = time.Since(start)
+			return result, nil
+		}
+		if len(entries) == 0 {
+			result.Success = true
+			result.Duration = time.Since(start)
+			return result, nil
+		}
 
-			if len(failedTweets) > 0 {
-				mu.Lock()
-				for _, ft := range failedTweets {
-					if jpt, ok := ft.(JsonPackagedTweet); ok && jpt.Tweet != nil {
-						failedBySource[fp] = append(failedBySource[fp], jpt)
-					}
-				}
-				mu.Unlock()
+		pts := make([]PackagedTweet, 0, len(entries))
+		totalMedia := 0
+		for i := range entries {
+			tweet := convertToTwitterTweet(entries[i])
+			userDir := filepath.Join(usersDir, naming.UserDirTitle(entries[i].Name, entries[i].ScreenName, opts.normalizedMaxFileNameLen()))
+			if err := os.MkdirAll(userDir, 0755); err != nil {
+				log.Warnf("[jsonfile] User directory failed tweet_id=%s path=%q error=%q", entries[i].ID, logging.Path(userDir), err.Error())
 			}
+			totalMedia += len(tweet.Urls)
+			pts = append(pts, JsonPackagedTweet{Tweet: tweet, Dir: userDir})
+		}
 
-			// 输出文件级别的成功/失败统计
-			if result.Success {
-				log.Infof("[jsonfile] File complete file=%q tweets=%d media=%d dur=%s", filepath.Base(fp), len(pts), totalMedia, result.Duration)
-			} else {
-				result.Error = fmt.Sprintf("%d/%d tweets failed", len(failedTweets), len(pts))
-				log.Warnf("[jsonfile] File failed file=%q tweets=%d failed_tweets=%d media=%d dur=%s error=%q", filepath.Base(fp), len(pts), len(failedTweets), totalMedia, result.Duration, result.Error)
-			}
+		failedTweets := download(pts)
+		result.Success = len(failedTweets) == 0
+		result.MediaCount = totalMedia
+		result.Duration = time.Since(start)
 
-			mu.Lock()
-			results = append(results, result)
-			mu.Unlock()
-		}(filePath)
-	}
-
-	wg.Wait()
-	return results, failedBySource
+		if result.Success {
+			log.Infof("[jsonfile] File complete file=%q tweets=%d media=%d dur=%s", filepath.Base(fp), len(pts), totalMedia, result.Duration)
+		} else {
+			result.Error = fmt.Sprintf("%d/%d tweets failed", len(failedTweets), len(pts))
+			log.Warnf("[jsonfile] File failed file=%q tweets=%d failed_tweets=%d media=%d dur=%s error=%q", filepath.Base(fp), len(pts), len(failedTweets), totalMedia, result.Duration, result.Error)
+		}
+		return result, collectFailedJsonTweets(failedTweets)
+	})
 }

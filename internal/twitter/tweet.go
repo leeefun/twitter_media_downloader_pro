@@ -7,6 +7,7 @@ import (
 
 	log "github.com/sirupsen/logrus"
 	"github.com/tidwall/gjson"
+	"github.com/unkmonster/tmd/internal/logging"
 )
 
 type Tweet struct {
@@ -43,7 +44,7 @@ func parseTweetResults(tweet_results *gjson.Result) (*Tweet, error) {
 
 	tweet.Creator, _, err = parseUserResults(&user_results)
 	if err != nil {
-		log.Debugf("[twitter] Tweet creator parse failed tweet_id=%d error=%q", tweet.Id, errorForLog(err))
+		log.Debugf("[twitter] Tweet creator parse failed tweet_id=%d error=%q", tweet.Id, logging.RedactError(err))
 	}
 	tweet.CreatedAt, err = TweetCreatedAtFromResult(&result)
 	if err != nil {

@@ -140,7 +140,7 @@ func UpdateUserEntityMetadata(db *sqlx.DB, id int, mediaCount *int32, latestRele
 	return nil
 }
 
-func UpdateUserEntityMediCount(db *sqlx.DB, eid int, count int) error {
+func UpdateUserEntityMediaCount(db *sqlx.DB, eid int, count int) error {
 	stmt := `UPDATE user_entities SET media_count=? WHERE id=?`
 	result, err := db.Exec(stmt, count, eid)
 	if err != nil {
@@ -191,7 +191,7 @@ func SetUserEntityLatestReleaseTime(db *sqlx.DB, id int, t time.Time) error {
 		return fmt.Errorf("failed to get rows affected for user entity %d: %w", id, err)
 	}
 	if rows == 0 {
-		return fmt.Errorf("no user entity found with id %d", id)
+		return fmt.Errorf("%w: no user entity found with id %d", ErrEntityNotFound, id)
 	}
 	return nil
 }
@@ -207,7 +207,7 @@ func ClearUserEntityLatestReleaseTime(db *sqlx.DB, id int) error {
 		return fmt.Errorf("failed to get rows affected for user entity %d: %w", id, err)
 	}
 	if rows == 0 {
-		return fmt.Errorf("no user entity found with id %d", id)
+		return fmt.Errorf("%w: no user entity found with id %d", ErrEntityNotFound, id)
 	}
 	return nil
 }

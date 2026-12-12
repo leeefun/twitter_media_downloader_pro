@@ -52,3 +52,33 @@ func DelLst(db *sqlx.DB, lid uint64) error {
 		return nil
 	})
 }
+
+// GetLstsByIDs 批量获取 lsts 记录，返回以列表 ID 为键的映射。
+func GetLstsByIDs(db *sqlx.DB, ids []uint64) (map[uint64]*Lst, error) {
+	result := make(map[uint64]*Lst, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+
+	query, args, err := sqlx.In(`SELECT * FROM lsts WHERE id IN (?)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build batch list query: %w", err)
+	}
+	rows, err := db.Queryx(db.Rebind(query), args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to batch get lists: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		record := &Lst{}
+		if err := rows.StructScan(record); err != nil {
+			return nil, fmt.Errorf("failed to scan list: %w", err)
+		}
+		result[record.Id] = record
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read lists: %w", err)
+	}
+	return result, nil
+}

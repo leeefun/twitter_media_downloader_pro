@@ -23,6 +23,7 @@ import (
 	"github.com/unkmonster/tmd/internal/database"
 	"github.com/unkmonster/tmd/internal/downloading"
 	"github.com/unkmonster/tmd/internal/entity"
+	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/path"
 	"github.com/unkmonster/tmd/internal/twitter"
 )
@@ -342,8 +343,8 @@ func TestDownloadLogHelpers(t *testing.T) {
 		"auto_follow=true follow_members=false skip_profile=true no_retry=false",
 		downloadOptionsSummary(DownloadOptions{AutoFollow: true, SkipProfile: true}),
 	)
-	assert.NotContains(t, safeDownloadError(errors.New("request failed token=secret-token")), "secret-token")
-	assert.Contains(t, safeDownloadError(errors.New("request failed token=secret-token")), "token=[redacted:")
+	assert.NotContains(t, logging.RedactError(errors.New("request failed token=secret-token")), "secret-token")
+	assert.Contains(t, logging.RedactError(errors.New("request failed token=secret-token")), "token=[redacted:")
 }
 
 func TestDownloadServiceImpl_UserDownloadErrorDoesNotCallReporterOnError(t *testing.T) {
@@ -540,12 +541,12 @@ func TestDownloadServiceImpl_DownloadProfile_ReturnsErrorWhenAllProfilesFail(t *
 	pathHelper, err := path.NewStorePath(deps.Config.RootPath)
 	require.NoError(t, err)
 
-	versionManager, fileWriter, dwn := impl.initDownloader()
+	_, fileWriter, dwn := impl.getDownloader()
 	reporter := NewMockProgressReporter()
 
 	result, err := impl.downloadProfile(context.Background(), "task-1", []*twitter.User{
 		{ScreenName: "broken_user"},
-	}, pathHelper, versionManager, fileWriter, dwn, reporter)
+	}, pathHelper, fileWriter, dwn, reporter)
 	require.Error(t, err)
 	require.NotNil(t, result)
 	assert.Equal(t, 0, result.Downloaded)
@@ -566,7 +567,7 @@ func TestDownloadServiceImpl_DownloadProfile_ReportsIncrementalProgress(t *testi
 	pathHelper, err := path.NewStorePath(deps.Config.RootPath)
 	require.NoError(t, err)
 
-	versionManager, fileWriter, dwn := impl.initDownloader()
+	_, fileWriter, dwn := impl.getDownloader()
 	reporter := NewMockProgressReporter()
 
 	users := []*twitter.User{
@@ -574,7 +575,7 @@ func TestDownloadServiceImpl_DownloadProfile_ReportsIncrementalProgress(t *testi
 		{Id: 102, Name: "User Two", ScreenName: "user_two", Description: "b"},
 	}
 
-	result, err := impl.downloadProfile(context.Background(), "task-1", users, pathHelper, versionManager, fileWriter, dwn, reporter)
+	result, err := impl.downloadProfile(context.Background(), "task-1", users, pathHelper, fileWriter, dwn, reporter)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotEmpty(t, reporter.ProgressCalls)
@@ -602,7 +603,7 @@ func TestDownloadServiceImpl_DownloadProfile_DedupesDuplicateUsers(t *testing.T)
 	pathHelper, err := path.NewStorePath(deps.Config.RootPath)
 	require.NoError(t, err)
 
-	versionManager, fileWriter, dwn := impl.initDownloader()
+	_, fileWriter, dwn := impl.getDownloader()
 	reporter := NewMockProgressReporter()
 
 	users := []*twitter.User{
@@ -611,7 +612,7 @@ func TestDownloadServiceImpl_DownloadProfile_DedupesDuplicateUsers(t *testing.T)
 		{Id: 102, Name: "User Two", ScreenName: "user_two", Description: "c"},
 	}
 
-	result, err := impl.downloadProfile(context.Background(), "task-1", users, pathHelper, versionManager, fileWriter, dwn, reporter)
+	result, err := impl.downloadProfile(context.Background(), "task-1", users, pathHelper, fileWriter, dwn, reporter)
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -1009,4 +1010,62 @@ func (s *staticResponseTransport) RoundTrip(r *http.Request) (*http.Response, er
 		Body:       io.NopCloser(strings.NewReader(s.body)),
 		Request:    r,
 	}, nil
+}
+
+func TestDownloadServiceImpl_RetryAllFailed_NilReporterAndPartialSave(t *testing.T) {
+	deps := createTestDependencies(t)
+	impl := &downloadServiceImpl{deps: deps}
+
+	storePath, err := impl.storePathFor("test")
+	require.NoError(t, err)
+
+	regDumper := downloading.NewDumper()
+	regDumper.Push(1, &twitter.Tweet{Id: 1001, CreatedAt: time.Now()})
+	require.NoError(t, regDumper.Dump(storePath.ErrorsPath))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	// nil reporter must not panic even when RetryAllFailed completes or encounters cancelled context.
+	err = impl.RetryAllFailed(ctx, "task-retry-nil", nil)
+	if err != nil {
+		assert.ErrorIs(t, err, context.Canceled)
+	}
+}
+
+func TestDownloadServiceImpl_ValidateJsonPaths_RejectsSiblingPrefix(t *testing.T) {
+	deps := createTestDependencies(t)
+	impl := &downloadServiceImpl{deps: deps}
+
+	validInside := filepath.Join(deps.Config.RootPath, "tweets.json")
+	require.NoError(t, impl.validateJsonPaths([]string{validInside}))
+
+	sibling := deps.Config.RootPath + "_evil"
+	siblingFile := filepath.Join(sibling, "tweets.json")
+	err := impl.validateJsonPaths([]string{siblingFile})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "outside allowed directories")
+}
+
+func TestSummarizeRemainingJsonOutcomesReflectsRetryRecovery(t *testing.T) {
+	dumper := downloading.NewJsonDumper()
+	dumper.Push("still_failed.json", "file", &twitter.Tweet{Id: 201})
+
+	initial := map[string][]downloading.JsonPackagedTweet{
+		"recovered.json":    {{Tweet: &twitter.Tweet{Id: 101}}},
+		"still_failed.json": {{Tweet: &twitter.Tweet{Id: 201}}},
+	}
+	remaining := filterRemainingJsonFailures(dumper, initial)
+	outcomes := []jsonSourceOutcome{
+		{path: "recovered.json", succeeded: false},
+		{path: "still_failed.json", succeeded: false},
+		{path: "parse_error.json", succeeded: false},
+		{path: "clean.json", succeeded: true},
+	}
+
+	successCount, failCount := summarizeRemainingJsonOutcomes(outcomes, initial, remaining)
+	assert.Equal(t, 2, successCount)
+	assert.Equal(t, 2, failCount)
+	assert.Len(t, remaining["still_failed.json"], 1)
+	assert.Empty(t, remaining["recovered.json"])
 }

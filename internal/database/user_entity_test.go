@@ -227,7 +227,7 @@ func TestUpdateUserEntityMetadata(t *testing.T) {
 	assert.ErrorIs(t, err, database.ErrEntityNotFound)
 }
 
-func TestUpdateUserEntityMediCount(t *testing.T) {
+func TestUpdateUserEntityMediaCount(t *testing.T) {
 	db := setupUserEntityTestDB(t)
 	defer db.Close()
 
@@ -241,7 +241,7 @@ func TestUpdateUserEntityMediCount(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("update_media_count", func(t *testing.T) {
-		err := database.UpdateUserEntityMediCount(db, int(entity.Id.Int32), 50)
+		err := database.UpdateUserEntityMediaCount(db, int(entity.Id.Int32), 50)
 		assert.NoError(t, err)
 
 		retrieved, _ := database.GetUserEntity(db, int(entity.Id.Int32))
@@ -249,7 +249,7 @@ func TestUpdateUserEntityMediCount(t *testing.T) {
 	})
 
 	t.Run("update_nonexistent_entity", func(t *testing.T) {
-		err := database.UpdateUserEntityMediCount(db, 99999, 100)
+		err := database.UpdateUserEntityMediaCount(db, 99999, 100)
 		assert.NoError(t, err)
 	})
 }
@@ -344,6 +344,7 @@ func TestSetUserEntityLatestReleaseTime(t *testing.T) {
 	t.Run("set_nonexistent_entity", func(t *testing.T) {
 		err := database.SetUserEntityLatestReleaseTime(db, 99999, time.Now())
 		assert.Error(t, err)
+		assert.ErrorIs(t, err, database.ErrEntityNotFound)
 		assert.Contains(t, err.Error(), "no user entity found")
 	})
 }
@@ -376,6 +377,7 @@ func TestClearUserEntityLatestReleaseTime(t *testing.T) {
 	t.Run("clear_nonexistent_entity", func(t *testing.T) {
 		err := database.ClearUserEntityLatestReleaseTime(db, 99999)
 		assert.Error(t, err)
+		assert.ErrorIs(t, err, database.ErrEntityNotFound)
 		assert.Contains(t, err.Error(), "no user entity found")
 	})
 }

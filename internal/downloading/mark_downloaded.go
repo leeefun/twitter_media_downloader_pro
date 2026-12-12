@@ -2,6 +2,7 @@ package downloading
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -52,10 +53,8 @@ func MarkUsersAsDownloaded(ctx context.Context, client *resty.Client, db *sqlx.D
 
 		membersResult, err := lst.GetMembers(ctx, client)
 		if err != nil {
-			errStr := err.Error()
-			if strings.Contains(errStr, "does not exist or is not accessible") ||
-				strings.Contains(errStr, "unable to get timeline data") {
-				return nil, fmt.Errorf("list %s does not exist or is not accessible", lst.Title())
+			if errors.Is(err, twitter.ErrResourceUnavailable) {
+				return nil, fmt.Errorf("list %s does not exist or is not accessible: %w", lst.Title(), err)
 			}
 			log.Warnf("[download] Mark list members fetch failed list=%q error=%q", lst.Title(), err.Error())
 			continue

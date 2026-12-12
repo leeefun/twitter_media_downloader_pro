@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/jmoiron/sqlx"
 	"github.com/unkmonster/tmd/internal/database"
 	"github.com/unkmonster/tmd/internal/downloader"
@@ -60,14 +59,14 @@ func TestNewProfileDownloaderWithDB(t *testing.T) {
 
 	config := DefaultConfig()
 
-	// Test with nil clients - should panic
+	// Test with nil downloader/writer - should panic
 	defer func() {
 		if r := recover(); r == nil {
 			t.Error("NewProfileDownloaderWithDB(nil) should panic")
 		}
 	}()
 
-	_ = NewProfileDownloaderWithDB(config, storage, nil, db, nil, nil)
+	_ = NewProfileDownloaderWithDB(config, storage, db, nil, nil)
 }
 
 func TestDownloaderDefaultConfig(t *testing.T) {
@@ -82,20 +81,6 @@ func TestDownloaderDefaultConfig(t *testing.T) {
 
 	if !config.SkipUnchanged {
 		t.Error("SkipUnchanged should be true by default")
-	}
-}
-
-func TestGetClient(t *testing.T) {
-	// Test with nil clients
-	client := getClient(nil)
-	if client != nil {
-		t.Error("getClient(nil) should return nil")
-	}
-
-	// Test with empty clients
-	client = getClient([]*resty.Client{})
-	if client != nil {
-		t.Error("getClient([]) should return nil")
 	}
 }
 
@@ -318,7 +303,6 @@ func TestProfileDownloader_DownloadFileUsesTimeout(t *testing.T) {
 			FileDownloadTimeout: 10 * time.Millisecond,
 		},
 		storage,
-		[]*resty.Client{resty.New()},
 		nil,
 		&blockingProfileDownloader{},
 		&successfulProfileFileWriter{},
@@ -380,7 +364,6 @@ func TestProfileDownloader_DownloadFileTimeoutCancelsHTTPBodyRead(t *testing.T) 
 			FileDownloadTimeout: 20 * time.Millisecond,
 		},
 		storage,
-		[]*resty.Client{resty.New()},
 		nil,
 		downloader.NewDownloader(fileWriter),
 		fileWriter,
@@ -663,5 +646,44 @@ func TestProfileDownloader_syncUserDirectory_Rename(t *testing.T) {
 
 	if oldDir == newDir {
 		t.Error("Directory should be renamed")
+	}
+}
+
+func TestProfileDownloader_syncUserDirectory_PreservesFriendsCount(t *testing.T) {
+	db := setupTestDB(t)
+	defer db.Close()
+
+	if err := database.SyncUser(db, 12345, "Test User", "testuser", false, 420, true); err != nil {
+		t.Fatalf("SyncUser() error = %v", err)
+	}
+
+	tempDir := t.TempDir()
+	storage, err := NewFileStorageManager(tempDir)
+	if err != nil {
+		t.Fatalf("NewFileStorageManager() error = %v", err)
+	}
+
+	pd := &ProfileDownloader{
+		config:  DefaultConfig(),
+		storage: storage,
+		db:      db,
+	}
+
+	profile := &ProfileInfo{
+		ID:         12345,
+		Name:       "Test User Updated",
+		ScreenName: "testuser",
+	}
+
+	if _, err := pd.syncUserDirectory(profile, "Test User Updated(testuser)", "testuser"); err != nil {
+		t.Fatalf("syncUserDirectory() error = %v", err)
+	}
+
+	got, err := database.GetUserById(db, 12345)
+	if err != nil {
+		t.Fatalf("GetUserById() error = %v", err)
+	}
+	if got == nil || got.FriendsCount != 420 {
+		t.Fatalf("FriendsCount = %v, want 420 preserved", got)
 	}
 }

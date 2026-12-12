@@ -10,7 +10,7 @@ import (
 	"github.com/unkmonster/tmd/internal/bot"
 )
 
-func (b *Bot) handleMessage(ctx context.Context, event *lark.EventV2IMMessageReceiveV1) {
+func (b *Bot) handleMessage(_ context.Context, event *lark.EventV2IMMessageReceiveV1) {
 	if event.Message.MessageType != lark.MsgTypeText {
 		return
 	}
@@ -24,38 +24,19 @@ func (b *Bot) handleMessage(ctx context.Context, event *lark.EventV2IMMessageRec
 		return
 	}
 
-	// 权限检查
 	openID := event.Sender.SenderID.OpenID
-	if !b.isAllowed(openID) {
+	if !bot.IsAllowed(b.config.AllowedUsers, openID) {
 		b.sendReply(event.Message.MessageID, bot.UnauthorizedText)
 		return
 	}
 
-	// 保存 chat_id 用于主动推送
 	b.mu.Lock()
 	b.userChats[openID] = event.Message.ChatID
 	b.mu.Unlock()
 
-	// 解析命令。用 Fields 切分，tab 与连续空格都能正确处理。
 	fields := strings.Fields(text)
 	cmd := strings.TrimPrefix(fields[0], "/")
 	args := strings.Join(fields[1:], " ")
-
-	switch cmd {
-	case "dl", "download":
-		b.cmdDownload(event.Message.MessageID, args, openID)
-	case "status":
-		b.cmdStatus(event.Message.MessageID, args)
-	case "cancel":
-		b.cmdCancel(event.Message.MessageID, args)
-	case "tasks":
-		b.cmdTasks(event.Message.MessageID)
-	case "stats":
-		b.cmdStats(event.Message.MessageID)
-	case "start", "help":
-		b.cmdHelp(event.Message.MessageID)
-
-	default:
-		b.sendReply(event.Message.MessageID, "Unknown command. Send /help for available commands.")
-	}
+	reply := b.core.HandleCommand(openID, cmd, args, b.deliverTask)
+	b.sendReply(event.Message.MessageID, reply)
 }

@@ -29,6 +29,7 @@ type DownloadQueue struct {
 	cond        *sync.Cond
 	pending     []*downloadJob
 	heldTargets map[targetKey]string
+	activeJobs  int
 	detached    map[string]struct{}
 	closed      bool
 
@@ -202,6 +203,10 @@ func (q *DownloadQueue) executeJob(job *downloadJob) {
 		return
 	}
 
+	q.mu.Lock()
+	q.activeJobs++
+	q.mu.Unlock()
+
 	reporter := NewSSEProgressReporter(q.server)
 	done := make(chan error, 1)
 	go func() {
@@ -231,11 +236,19 @@ func (q *DownloadQueue) executeJob(job *downloadJob) {
 
 func (q *DownloadQueue) finishJob(job *downloadJob, err error) {
 	q.handleRunResult(job.taskID, err)
+	q.mu.Lock()
+	if q.activeJobs > 0 {
+		q.activeJobs--
+	}
+	q.mu.Unlock()
 	q.releaseTargets(job.taskID)
 }
 
 func (q *DownloadQueue) detachJob(job *downloadJob, done <-chan error) {
 	q.mu.Lock()
+	if q.activeJobs > 0 {
+		q.activeJobs--
+	}
 	q.detached[job.taskID] = struct{}{}
 	q.mu.Unlock()
 	logQueueDetached(job.taskID, q.cancelGrace)
@@ -289,5 +302,5 @@ func (q *DownloadQueue) releaseTargets(taskID string) {
 func (q *DownloadQueue) Status() (int, int, int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return len(q.pending), len(q.heldTargets), len(q.detached)
+	return len(q.pending), q.activeJobs, len(q.detached)
 }

@@ -16,14 +16,12 @@
         quickGo: '开始下载',
         quickBusy: '提交中…',
         quickHint: '支持空格或换行分隔多个目标，每行一个也可',
-        quickEmpty: '先粘贴一个目标',
         quickClipboardUnsupported: '当前环境无法读取剪贴板，请手动粘贴',
         quickClipboardDenied: '剪贴板读取被拒绝，请手动粘贴',
         quickClipboardEmpty: '剪贴板里没有可用的目标',
         quickBad: '{n} 个目标无法识别',
         quickJson: 'JSON 文件请到下载页以文件方式上传',
         quickTooMany: '一次最多 {n} 个目标',
-        quickOk: '已入队：{names}',
         quickPartial: '入队 {ok} 个，失败 {fail} 个',
         refresh: '刷新',
         updated: '更新于 {time}',
@@ -43,7 +41,6 @@
         recentEmptyHint: '在上面粘贴 @handle 或 x.com 链接开始第一个下载。',
         viewAll: '查看全部',
         failures: '失败记录',
-        failuresEmpty: '没有失败记录',
         failuresMore: '另有 {n} 条',
         failuresAll: '查看明细',
         failuresRetry: '全部重试',
@@ -68,8 +65,6 @@
         retryTask: '重试',
         removeFailed: '清除失败记录？失败会持续累积。',
         purged: '失败记录已清除',
-        retryQueued: '失败项重试任务已入队',
-        nextAt: '{when}',
         noNext: '未排期',
         a11yStat: '前往 {name}'
       }
@@ -84,14 +79,12 @@
         quickGo: 'Start download',
         quickBusy: 'Submitting…',
         quickHint: 'Separate multiple targets with spaces or newlines',
-        quickEmpty: 'Paste a target first',
         quickClipboardUnsupported: 'Clipboard is unavailable here; paste manually',
         quickClipboardDenied: 'Clipboard access was denied; paste manually',
         quickClipboardEmpty: 'No usable target in the clipboard',
         quickBad: '{n} target(s) not recognised',
         quickJson: 'Upload JSON files on the download page instead',
         quickTooMany: 'At most {n} targets at once',
-        quickOk: 'Queued: {names}',
         quickPartial: '{ok} queued, {fail} failed',
         refresh: 'Refresh',
         updated: 'Updated {time}',
@@ -111,7 +104,6 @@
         recentEmptyHint: 'Paste a handle or an x.com link above to start the first download.',
         viewAll: 'View all',
         failures: 'Failure log',
-        failuresEmpty: 'No failures recorded',
         failuresMore: '{n} more',
         failuresAll: 'See details',
         failuresRetry: 'Retry all',
@@ -136,8 +128,6 @@
         retryTask: 'Retry',
         removeFailed: 'Clear the failure log? It keeps growing until you do.',
         purged: 'Failure log cleared',
-        retryQueued: 'Retry-all task queued',
-        nextAt: '{when}',
         noNext: 'not scheduled',
         a11yStat: 'Go to {name}'
       }
@@ -186,7 +176,6 @@
     '.ov-sys .kv__row { padding: 8px 12px; }',
     '.ov-sys .kv__val { max-width: 62%; }',
     '.ov-truncate { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }',
-    '.mt-12 { margin-top: 12px; }',
     '@media (max-width: 900px) { .ov-grid { grid-template-columns: minmax(0, 1fr); align-items: start; } .ov-grid > .card, .ov-side > .card:last-child, .ov-sched { flex: 0 1 auto; } }',
     '@media (max-width: 720px) {',
     '  .ov-quick { flex-wrap: wrap; }',
@@ -203,6 +192,7 @@
   var host = null;
   var timer = null;
   var offTasks = null;
+  var active = true;
   var quickBusy = false;
   var data = {
     health: null, config: null, db: null, taskStats: null, queue: null,
@@ -213,18 +203,6 @@
   var esc = T.esc;
   function t(key, vars) { return T.t('ov.' + key, vars); }
   var fmtNum = T.fmtNum;
-
-  function statusPill(status) {
-    return '<span class="pill" data-status="' + esc(status) + '">' + esc(T.statusLabel(status)) + '</span>';
-  }
-
-  function progressOf(task) {
-    var p = task.progress || {};
-    var total = Number(p.total) || 0;
-    var done = (Number(p.completed) || 0) + (Number(p.failed) || 0);
-    var percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : null;
-    return { total: total, done: done, failed: Number(p.failed) || 0, stage: p.stage || '', percent: percent, current: p.current || '' };
-  }
 
   function statLink(key, go, value, sub, tone, name) {
     return '<a class="stat stat--link"' + (tone ? ' data-tone="' + tone + '"' : '') +
@@ -334,12 +312,13 @@
   function render() {
     if (!host) return;
     var stale = host.querySelector('#ov-stale');
-    if (stale) stale.hidden = data.failed === 0;
+    if (stale) {
+      stale.hidden = data.failed === 0;
+      if (data.failed > 0) stale.textContent = t('stale');
+    }
     var updated = host.querySelector('#ov-updated');
     if (updated && data.updatedAt) {
-      updated.textContent = t('updated', {
-        time: new Date(data.updatedAt).toLocaleTimeString(T.state && T.state.lang === 'en' ? 'en' : 'zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      });
+      updated.textContent = t('updated', { time: T.fmtClock(data.updatedAt) });
     }
 
     var q = data.queue || {};
@@ -398,19 +377,6 @@
     }).join('');
   }
 
-  function shortTarget(value) {
-    var text = String(value || '');
-    var cut = Math.max(text.lastIndexOf('/'), text.lastIndexOf(String.fromCharCode(92)));
-    if (cut > 0 && cut < text.length - 1 && text.length - cut <= 48) return text.slice(cut + 1);
-    return text;
-  }
-
-  function shortId(id) {
-    var text = String(id || '');
-    var stripped = text.replace(/^task[_-]/, '').replace(/-.*$/, '');
-    return (stripped || text).slice(0, 8);
-  }
-
   function renderRecent() {
     var box = host.querySelector('[data-role="recent"]');
     if (!box) return;
@@ -426,7 +392,7 @@
       var status = task.status || 'queued';
       var label = T.taskTarget(task);
       var created = task.created_at || task.started_at;
-      var progress = progressOf(task);
+      var progress = T.progressOf(task);
       var running = status === 'running';
       var queued = status === 'queued';
       var failed = status === 'failed' || status === 'cancelled';
@@ -440,12 +406,12 @@
       if (running || queued) acts += '<button type="button" class="btn btn--xs" data-task-act="cancel" data-id="' + esc(task.task_id) + '">' + esc(t('cancelTask')) + '</button>';
       if (failed) acts += '<button type="button" class="btn btn--xs" data-task-act="retry" data-id="' + esc(task.task_id) + '">' + esc(t('retryTask')) + '</button>';
       return '<div class="lrow ov-row" tabindex="0" role="link" data-status="' + esc(status) + '" data-id="' + esc(task.task_id) + '" title="' + esc(t('recentHint')) + '">' +
-        '<span class="lrow__status">' + statusPill(status) + '</span>' +
+        '<span class="lrow__status">' + T.statusPill(status) + '</span>' +
         '<span class="lrow__target">' +
-          '<span class="lrow__name" title="' + esc(label) + '">' + esc(shortTarget(label)) + '</span>' +
+          '<span class="lrow__name" title="' + esc(label) + '">' + esc(T.shortTarget(label)) + '</span>' +
           '<span class="lrow__sub"><span>' + esc(T.typeLabel(task.type)) + '</span>' +
             '<span class="sep" aria-hidden="true">·</span>' +
-            '<span class="mono">' + esc(shortId(task.task_id)) + '</span></span>' +
+            '<span class="mono">' + esc(T.shortId(task.task_id)) + '</span></span>' +
         '</span>' +
         '<span class="lrow__prog">' + bar + '<span class="lrow__progtxt">' + esc(progText) + '</span></span>' +
         '<time class="lrow__time" title="' + esc(T.fmtTime(created)) + '">' + esc(T.relTime(created)) + '</time>' +
@@ -530,8 +496,8 @@
   }
 
   function requestFor(item) {
-    if (item.kind === 'user') return { path: '/api/v1/users/' + encodeURIComponent(item.value) + '/download', label: item.value };
-    if (item.kind === 'list') return { path: '/api/v1/lists/' + encodeURIComponent(item.value) + '/download', label: 'list ' + item.value };
+    if (item.kind === 'user') return { path: '/api/v1/users/' + encodeURIComponent(item.value) + '/download' };
+    if (item.kind === 'list') return { path: '/api/v1/lists/' + encodeURIComponent(item.value) + '/download' };
     return null;
   }
 
@@ -630,39 +596,11 @@
 
   /* ---------------- 行内操作 ---------------- */
 
-  function updateRowActs(id, busy) {
-    if (!host) return;
-    Array.prototype.forEach.call(host.querySelectorAll('[data-task-act][data-id]'), function (btn) {
-      if (btn.getAttribute('data-id') !== id) return;
-      btn.disabled = busy;
-    });
-  }
-
-  function cancelTask(id) {
-    updateRowActs(id, true);
-    T.api.post('/api/v1/tasks/' + encodeURIComponent(id) + '/cancel').then(function () {
-      T.toast('success', T.t('toast.cancelled'));
-      return T.reload();
-    }, function (err) {
-      if (err.status !== 401) T.toast('error', err.message);
-    }).then(function () { updateRowActs(id, false); });
-  }
-
-  function retryTask(id) {
-    updateRowActs(id, true);
-    T.api.post('/api/v1/tasks/' + encodeURIComponent(id) + '/retry').then(function () {
-      T.toast('success', T.t('toast.retried'));
-      return T.reload();
-    }, function (err) {
-      if (err.status !== 401) T.toast('error', err.message);
-    }).then(function () { updateRowActs(id, false); });
-  }
-
   function retryAllErrors() {
     T.api.post('/api/v1/errors/retry').then(function () {
       T.toast('success', T.t('toast.retryAll'));
       return refresh();
-    }, function (err) { if (err.status !== 401) T.toast('error', err.message); });
+    }, function (err) { T.errToast(err); });
   }
 
   function clearErrors() {
@@ -671,21 +609,13 @@
       T.api.del('/api/v1/errors').then(function () {
         T.toast('success', t('purged'));
         return refresh();
-      }, function (err) { if (err.status !== 401) T.toast('error', err.message); });
+      }, function (err) { T.errToast(err); });
     });
   }
 
   function refresh() {
     if (!host) return Promise.resolve();
     return fetchAll().catch(function () { /* 401 已由全局处理 */ });
-  }
-
-  function goTarget(link) {
-    var path = link.getAttribute('data-go');
-    if (!path) return;
-    if (path === '/tasks') T.showTasks({});
-    else if (path.indexOf('/tasks') === 0) T.showTasks({ status: 'active' });
-    else T.navigate(path);
   }
 
   function openStat(stat) {
@@ -713,8 +643,8 @@
         var action = act.getAttribute('data-task-act');
         var id = act.getAttribute('data-id');
         if (action === 'detail') T.openTaskDetail(id);
-        else if (action === 'cancel') cancelTask(id);
-        else if (action === 'retry') retryTask(id);
+        else if (action === 'cancel') T.cancelTask(id, function () { if (active) refresh(); });
+        else if (action === 'retry') T.retryTask(id, function () { if (active) refresh(); });
         return;
       }
       var role = event.target.closest('[data-role]');
@@ -750,24 +680,45 @@
     bindQuickInput();
   }
 
+  function startPolling() {
+    if (timer) return;
+    timer = setInterval(function () {
+      if (document.hidden || !active || !host) return;
+      refresh();
+    }, 15000);
+  }
+
+  function stopPolling() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
   T.views.register('overview', {
     mount: function (target) {
       host = target;
+      active = true;
       host.innerHTML = markup();
       bind();
       data.health = null;
       data.queue = null;
       refresh();
-      timer = setInterval(function () {
-        if (document.hidden) return;
-        refresh();
-      }, 15000);
-      offTasks = T.on('tasks', function () { renderRecent(); });
+      startPolling();
+      offTasks = T.on('tasks', function () { if (active) renderRecent(); });
       return {
         refresh: refresh,
+        onHide: function () {
+          active = false;
+          stopPolling();
+        },
+        onShow: function () {
+          active = true;
+          refresh();
+          renderRecent();
+          startPolling();
+        },
         destroy: function () {
-          if (timer) clearInterval(timer);
-          timer = null;
+          active = false;
+          stopPolling();
           if (offTasks) offTasks();
           offTasks = null;
           host = null;

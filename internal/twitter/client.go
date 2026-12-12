@@ -74,10 +74,6 @@ func SetClientAuth(client *resty.Client, authToken string, ct0 string) {
 	})
 }
 
-// LoginOptions 登录选项
-type LoginOptions struct {
-}
-
 func newConfiguredClient(authToken string, ct0 string) *resty.Client {
 	client := resty.New()
 	// 鉴权
@@ -91,7 +87,7 @@ func newConfiguredClient(authToken string, ct0 string) *resty.Client {
 				body = body[:200] + "...(truncated)"
 			}
 			log.Debugf("[twitter] Response error endpoint=%s account=%s status=%d retry_after=%s body=%q",
-				endpointForLog(r.Request.URL), clientNameForLog(c), r.StatusCode(), r.Header().Get("Retry-After"), logging.RedactSensitiveText(body))
+				endpointForLog(r.Request.URL), ClientNameForLog(c), r.StatusCode(), r.Header().Get("Retry-After"), logging.RedactSensitiveText(body))
 		}
 		if r.StatusCode() == http.StatusTooManyRequests {
 			setClientCooldown(c, cooldownFromResponse(r))
@@ -181,8 +177,8 @@ func newConfiguredClient(authToken string, ct0 string) *resty.Client {
 	return client
 }
 
-// LoginWithOptions 使用选项登录Twitter
-func LoginWithOptions(ctx context.Context, authToken string, ct0 string, opts LoginOptions) (*resty.Client, string, error) {
+// Login 登录 Twitter 并初始化鉴权、重试与冷却策略。
+func Login(ctx context.Context, authToken string, ct0 string) (*resty.Client, string, error) {
 	client := newConfiguredClient(authToken, ct0)
 
 	screenName, err := GetSelfScreenName(ctx, client)
@@ -249,14 +245,6 @@ func (rl *xRateLimit) preRequest(ctx context.Context, nonBlocking bool) error {
 		insurance := rateLimitInsurance
 		wakeAt := rl.ResetTime.Add(insurance)
 		log.Warnf("[rate-limit] Sleeping endpoint=%s wake_at=%s remaining=%d limit=%d", endpointForLog(rl.Url), wakeAt.Format(time.RFC3339), rl.Remaining, rl.Limit)
-
-		origin, err := utils.GetConsoleTitle()
-		if err == nil {
-			utils.SetConsoleTitle(fmt.Sprintf("idle - sleeping until %v", wakeAt.Format(time.TimeOnly)))
-			defer utils.SetConsoleTitle(origin)
-		} else {
-			log.Debugf("[rate-limit] Console title update failed error=%q", errorForLog(err))
-		}
 
 		select {
 		case <-time.After(time.Until(rl.ResetTime) + insurance):
@@ -481,7 +469,7 @@ func waitClientReady(ctx context.Context, cli *resty.Client, path string) error 
 		if wait <= 0 {
 			return nil
 		}
-		log.Debugf("[rate-limit] Waiting client ready endpoint=%s account=%s dur=%s", endpointForLog(path), clientNameForLog(cli), wait.Round(time.Millisecond))
+		log.Debugf("[rate-limit] Waiting client ready endpoint=%s account=%s dur=%s", endpointForLog(path), ClientNameForLog(cli), wait.Round(time.Millisecond))
 		if err := sleepContext(ctx, wait); err != nil {
 			return err
 		}
@@ -612,7 +600,7 @@ func GetClientError(cli *resty.Client) error {
 func SetClientError(cli *resty.Client, err error) {
 	clientErrors.Store(cli, err)
 	if err != nil {
-		log.Warnf("[twitter] Account unavailable account=%s error=%q", clientNameForLog(cli), errorForLog(err))
+		log.Warnf("[twitter] Account unavailable account=%s error=%q", ClientNameForLog(cli), logging.RedactError(err))
 	}
 }
 
@@ -681,7 +669,7 @@ func setClientCooldown(cli *resty.Client, d time.Duration) {
 	}
 	until := time.Now().Add(d)
 	setClientCooldownUntil(cli, until)
-	log.Warnf("[twitter] Account cooldown account=%s until=%s dur=%s", clientNameForLog(cli), until.Format(time.RFC3339), d.Round(time.Second))
+	log.Warnf("[twitter] Account cooldown account=%s until=%s dur=%s", ClientNameForLog(cli), until.Format(time.RFC3339), d.Round(time.Second))
 }
 
 func setClientCooldownUntil(cli *resty.Client, until time.Time) {
@@ -775,7 +763,7 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 		if err := waitClientReady(ctx, master, path); err != nil {
 			return nil
 		}
-		log.Debugf("[rate-limit] Selected protected-user client endpoint=%s account=%s user=@%s", endpointForLog(path), clientNameForLog(master), user.ScreenName)
+		log.Debugf("[rate-limit] Selected protected-user client endpoint=%s account=%s user=@%s", endpointForLog(path), ClientNameForLog(master), user.ScreenName)
 		return master
 	}
 
@@ -788,12 +776,12 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 				continue
 			}
 			if clientInCooldown(cli) {
-				log.Debugf("[rate-limit] Skipping cooling additional client endpoint=%s account=%s", endpointForLog(path), clientNameForLog(cli))
+				log.Debugf("[rate-limit] Skipping cooling additional client endpoint=%s account=%s", endpointForLog(path), ClientNameForLog(cli))
 				continue
 			}
 			rl := GetClientRateLimiter(cli)
 			if rl == nil || !rl.wouldBlock(path) {
-				log.Debugf("[rate-limit] Selected additional client endpoint=%s account=%s", endpointForLog(path), clientNameForLog(cli))
+				log.Debugf("[rate-limit] Selected additional client endpoint=%s account=%s", endpointForLog(path), ClientNameForLog(cli))
 				return cli
 			}
 		}
@@ -834,14 +822,14 @@ func SelectClientMFQ(ctx context.Context, master *resty.Client, additional []*re
 				continue
 			}
 			if rem := clientCooldownRemaining(cli); rem > 0 {
-				log.Debugf("[rate-limit] Skipping cooling fallback client endpoint=%s account=%s", endpointForLog(path), clientNameForLog(cli))
+				log.Debugf("[rate-limit] Skipping cooling fallback client endpoint=%s account=%s", endpointForLog(path), ClientNameForLog(cli))
 				recordWait(rem)
 				rateLimited++ // 冷却中的客户端视为临时限速，等待冷却结束
 				continue
 			}
 			rl := GetClientRateLimiter(cli)
 			if rl == nil || !rl.wouldBlock(path) {
-				log.Debugf("[rate-limit] Selected fallback client endpoint=%s account=%s backoff=%s", endpointForLog(path), clientNameForLog(cli), backoff)
+				log.Debugf("[rate-limit] Selected fallback client endpoint=%s account=%s backoff=%s", endpointForLog(path), ClientNameForLog(cli), backoff)
 				return cli
 			}
 			recordWait(rl.waitDuration(path))

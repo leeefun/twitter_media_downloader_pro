@@ -11,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	log "github.com/sirupsen/logrus"
 )
 
 var (
@@ -332,4 +334,55 @@ func SanitizeHeaders(header http.Header) http.Header {
 		out[name] = redacted
 	}
 	return out
+}
+
+// RedactError returns a log-safe string representation of err, or "" when nil.
+func RedactError(err error) string {
+	if err == nil {
+		return ""
+	}
+	return RedactSensitiveText(err.Error())
+}
+
+// SanitizingFormatter wraps a logrus.Formatter so message and string/error field
+// values are sanitized before formatting, preserving terminal ANSI coloring.
+type SanitizingFormatter struct {
+	base log.Formatter
+}
+
+// NewSanitizingFormatter returns a formatter that sanitizes entry content before
+// delegating to base.
+func NewSanitizingFormatter(base log.Formatter) log.Formatter {
+	if base == nil {
+		base = NewTextFormatter()
+	}
+	return &SanitizingFormatter{base: base}
+}
+
+// Format sanitizes entry message and fields on a shallow copy and formats it.
+func (f *SanitizingFormatter) Format(entry *log.Entry) ([]byte, error) {
+	if entry == nil {
+		return f.base.Format(entry)
+	}
+	cloned := *entry
+	cloned.Message = SanitizeLogText(entry.Message)
+	if len(entry.Data) > 0 {
+		data := make(log.Fields, len(entry.Data))
+		for k, v := range entry.Data {
+			if isSensitiveFieldName(k) {
+				data[k] = MaskSecret(fmt.Sprint(v))
+				continue
+			}
+			switch val := v.(type) {
+			case string:
+				data[k] = SanitizeLogText(val)
+			case error:
+				data[k] = RedactError(val)
+			default:
+				data[k] = v
+			}
+		}
+		cloned.Data = data
+	}
+	return f.base.Format(&cloned)
 }

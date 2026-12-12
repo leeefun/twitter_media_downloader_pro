@@ -173,7 +173,8 @@ func TestPopNextBatchEntityKeepsDeferredEntityInHeap(t *testing.T) {
 	if ok || selected != nil || depth != 0 {
 		t.Fatalf("deferred selection = (%v, %d, %v), want nil, 0, false", selected, depth, ok)
 	}
-	if heap.Size() != 1 || heap.Peek() != second {
+	top, ok := heap.TryPeek()
+	if heap.Size() != 1 || !ok || top != second {
 		t.Fatal("deferred entity was removed from heap")
 	}
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -107,3 +109,76 @@ func (w *stubResponseWriter) Write(b []byte) (int, error) {
 var _ = sync.Once{}
 var _ = errors.Is
 var _ = time.Second
+
+func TestDownloadQueueStatus_CountsJobsNotHeldTargets(t *testing.T) {
+	server, db := createTestServer(t)
+	defer db.Close()
+
+	queue := &DownloadQueue{
+		server:      server,
+		cancelGrace: 20 * time.Millisecond,
+		heldTargets: make(map[targetKey]string),
+		detached:    make(map[string]struct{}),
+		workerDone:  make(chan struct{}),
+	}
+	queue.cond = sync.NewCond(&queue.mu)
+	go queue.workerLoop()
+	defer queue.CloseAndWait(time.Second)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	task := server.taskManager.CreateTask(TaskTypeBatchDownload, &BatchDownloadTaskData{
+		Users: []string{"alice", "bob", "carol"},
+	})
+	require.NoError(t, queue.Enqueue(task, func(ctx context.Context, taskID string, reporter service.ProgressReporter) error {
+		close(started)
+		<-release
+		return nil
+	}))
+
+	<-started
+	pending, active, detached := queue.Status()
+	assert.Equal(t, 0, pending)
+	assert.Equal(t, 1, active, "multi-target batch job must report 1 active job, not len(heldTargets)")
+	assert.Equal(t, 0, detached)
+
+	// Cancelling without releasing triggers detach after cancelGrace; active must drop to 0 while detached is 1.
+	server.taskManager.CancelTask(task.ID)
+	require.Eventually(t, func() bool {
+		_, a, d := queue.Status()
+		return a == 0 && d == 1
+	}, time.Second, 10*time.Millisecond)
+
+	close(release)
+	require.Eventually(t, func() bool {
+		p, a, d := queue.Status()
+		return p == 0 && a == 0 && d == 0
+	}, time.Second, 10*time.Millisecond)
+}
+
+func TestHandleLogStream_InvalidLevelReturns400WithoutSSEHeaders(t *testing.T) {
+	server, db := createTestServer(t)
+	defer db.Close()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/logs/stream?level=bogus", nil)
+	rr := httptest.NewRecorder()
+	server.handleLogStream(rr, req)
+
+	assert.Equal(t, http.StatusBadRequest, rr.Code)
+	assert.NotContains(t, rr.Header().Get("Content-Type"), "text/event-stream")
+	assert.NotContains(t, rr.Body.String(), ": connected")
+}
+
+func TestDecodeOptionalBody_OversizedReturns413(t *testing.T) {
+	server, db := createTestServer(t)
+	defer db.Close()
+
+	oversized := `{"no_retry":true,"pad":"` + strings.Repeat("a", defaultJSONBodyLimit+64) + `"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/users/alice/download", strings.NewReader(oversized))
+	rr := httptest.NewRecorder()
+	var dest UserDownloadTaskData
+
+	ok := server.decodeOptionalBody(rr, req, "user_download", &dest)
+	assert.False(t, ok)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rr.Code)
+}

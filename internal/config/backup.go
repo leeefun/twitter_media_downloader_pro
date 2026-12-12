@@ -10,6 +10,7 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"github.com/unkmonster/tmd/internal/utils"
 )
 
 const (
@@ -68,7 +69,7 @@ func CreateBackup(filePath string) (string, error) {
 
 	backupName := fmt.Sprintf("%s.backup.%d", filepath.Base(filePath), nextBackupStamp(backupDir, filepath.Base(filePath)))
 	backupPath := filepath.Join(backupDir, backupName)
-	if err := os.WriteFile(backupPath, data, 0600); err != nil {
+	if err := utils.WriteFileAtomic(backupPath, data, 0600); err != nil {
 		return "", err
 	}
 

@@ -24,6 +24,18 @@
     'zh-CN': {
       a11y: { skip: '跳到主内容' },
       brand: { name: '下载台', latin: 'download desk' },
+      nav: {
+        group: '主导航', overview: '总览', tasks: '下载', data: '数据',
+        schedules: '计划', logs: '日志', system: '系统'
+      },
+      common: {
+        loading: '加载中…', refresh: '刷新', save: '保存', cancel: '取消', close: '关闭',
+        delete: '删除', retry: '重试', edit: '编辑', reset: '重置', error: '出错了',
+        previous: '上一页', next: '下一页', saved: '已保存', deleted: '已删除',
+        failed: '操作失败', fetchFailed: '加载失败', total: '共 {n} 条', all: '全部',
+        actions: '操作', page: '第 {page} / {pages} 页', pageSize: '每页', jumpTo: '跳至',
+        latest: '跳到最新', confirm: '确认', timeout: '请求超时，请稍后重试'
+      },
       global: { unexpected: '操作意外中断' },
       theme: { group: '外观', light: '浅色', auto: '跟随系统', dark: '深色', switched: '外观：{mode}' },
       lang: { group: '语言', switched: '界面语言：{name}' },
@@ -40,9 +52,13 @@
         changeKey: '切换密钥'
       },
       banner: { shutdown: '服务器正在关闭，任务已停止接收。恢复后请刷新页面。' },
-      tasksView: { title: '下载', sub: '提交下载、标记已下载与 JSON 上传；进行中与历史任务都在这一页。' },
-      composer: { title: '新建下载' },
-      step: { target: '目标', mode: '方式', options: '选项' },
+      tasksView: {
+        title: '下载',
+        sub: '提交下载、标记已下载与 JSON 上传；进行中与历史任务都在这一页。',
+        activeZero: '队列空闲',
+        activeN: '{n} 个进行中'
+      },
+      step: { target: '目标' },
       target: {
         placeholder: '@handle、x.com 链接、list id、JSON 路径，可多行',
         hint: '支持 @screen_name、x.com/twitter.com 链接、数字 list id、JSON 文件路径；文件路径每行一个，可含空格',
@@ -61,6 +77,21 @@
         noRetry: '失败不重试',
         none: '该方式没有额外选项'
       },
+      mark: {
+        toggle: '仅标记为已下载（不下载媒体）',
+        timeLabel: '标记时间（可选）',
+        timeHelp: '留空表示标记到此刻；接口不支持「全量标记」。',
+        unsupported: '这种目标类型不支持仅标记，请换成用户 / 列表 / 关注。'
+      },
+      upload: {
+        label: '上传 .json 文件',
+        folder: '上传文件夹',
+        files: '已选择 {n} 个文件',
+        folderFiles: '已选择 {n} 个文件（按目录上传）',
+        help: '单文件 ≤400MB，仅 .json；上传生成的任务不可重试。',
+        failed: '上传失败：{msg}',
+        ok: '已上传 {n} 个文件，任务已入队'
+      },
       submit: { go: '开始下载', note: '⌘/Ctrl + Enter', busy: '提交中…' },
       form: {
         empty: '请填写要下载的目标。',
@@ -76,9 +107,7 @@
       },
       queue: {
         title: '进行中',
-        cancelQueued: '取消排队',
-        refresh: '刷新',
-        empty: '还没有任务。在上面贴一个目标，按 ⌘/Ctrl + Enter 开始。'
+        cancelQueued: '取消排队'
       },
       ledger: {
         pagerLabel: '台账分页',
@@ -86,23 +115,32 @@
         search: '搜索目标 / 任务 ID（/）',
         searchLabel: '搜索台账',
         filterGroup: '按状态过滤',
-        empty: '没有符合条件的任务记录。',
-        prevPage: '上一页',
-        nextPage: '下一页',
-        pageInfo: '第 {page} / {pages} 页 · 共 {total} 条',
-        jump: '跳至页码',
         jumpBad: '页码超出范围',
         batchRetry: '重试失败',
         batchDelete: '清理终态',
         typeLabel: '按类型过滤',
         stageLabel: '按阶段过滤',
-        failedDetails: '失败明细',
-        newTasks: '{n} 个新任务 · 查看',
         rowHint: '点击打开详情',
-        batchTruncated: '单次最多处理 {n} 条，已跳过 {rest} 条'
+        batchTruncated: '单次最多处理 {n} 条，已跳过 {rest} 条',
+        colStatus: '状态', colTarget: '目标', colProgress: '进度', colTime: '时间', colActions: '操作',
+        emptyTitle: '台账还是空的',
+        emptyHint: '在上方粘贴 @handle、x.com 链接、列表 id 或 JSON 路径，开始第一个下载。',
+        emptyFilter: '当前筛选下没有任务',
+        clearFilters: '清除筛选',
+        total: '共 {n} 条',
+        duration: '耗时 {d}'
       },
       filter: { all: '全部', active: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消' },
       stageFilter: { all: '全部阶段' },
+      typeFilter: {
+        all: '全部类型', user: '用户下载', following: '关注下载', profile: '仅补档',
+        list: '列表下载', mark: '标记已下载', json: 'JSON 导入', batch: '混合批量',
+        listProfile: '列表补档', retryAll: '全量重试'
+      },
+      stage: {
+        syncing: '同步媒体', downloading: '下载中', retrying: '重试中', resolving: '解析目标',
+        profile: '获取资料', profile_warning: '资料警告', marking: '标记已下载', completed: '已完成'
+      },
       taskStatus: { queued: '排队', running: '运行中', completed: '完成', failed: '失败', cancelled: '取消' },
       taskType: {
         user_download: '用户下载',
@@ -118,16 +156,45 @@
       },
       metric: { downloaded: '已下载 {n}', failed: '失败 {n}', profile: 'profile {n}', versioned: '版本 {n}', progress: '{done} / {total}' },
       ticket: { cancel: '取消', retry: '重试', delete: '删除', stamp: '已入库', waiting: '等待调度' },
+      detail: {
+        title: '任务详情', close: '关闭', open: '详情', loading: '正在加载任务详情…',
+        type: '类型', target: '目标', entryId: '条目 ID',
+        created: '创建时间', started: '开始时间', ended: '结束时间',
+        downloaded: '已下载', failedCount: '失败数', profile: '补档',
+        raw: '原始 JSON', failedDetails: '失败明细',
+        overview: '概览', progressTitle: '进度', timeline: '时间线', result: '结果',
+        duration: '耗时', users: '用户', lists: '列表', paths: '文件路径',
+        profileFailed: '补档失败', versioned: '版本化更新',
+        errorTitle: '错误', removed: '该任务已不在任务列表中（可能已被删除）。',
+        copy: '复制', copied: '已复制'
+      },
       errors: {
         title: '失败记录',
         retryAll: '全部重试',
         clear: '清除记录',
-        accounts: '{n} 个账号',
-        jsonSources: '{n} 个 JSON 来源'
+        accountsOne: '{n} 个账号',
+        accountsMany: '{n} 个账号',
+        jsonOne: '{n} 个 JSON 来源',
+        jsonMany: '{n} 个 JSON 来源',
+        details: '明细',
+        accountsTitle: '账号失败',
+        accountsHint: '实体 ID · 失败推文数',
+        jsonTitle: 'JSON 来源失败',
+        jsonHint: '按来源文件统计',
+        colEntity: '实体', colTweets: '失败推文', colSource: '来源文件', colType: '来源类型',
+        moreRows: '另有 {n} 条未展开',
+        kindUser: '用户', kindList: '列表', unknownEntity: '未知实体'
+      },
+      selection: {
+        count: '已选 {n} 项',
+        clear: '取消选择',
+        cancel: '取消任务',
+        retry: '重试任务',
+        delete: '删除记录',
+        all: '选择当前列表全部任务',
+        one: '选择任务'
       },
       footer: {
-        root: '根目录 {path}',
-        db: '库 {users} 用户 · {lists} 列表 · {entities} 媒体',
         version: '版本 {version}',
         note: 'TMD 下载台 · 单页零构建',
         repo: 'GitHub 仓库'
@@ -168,14 +235,11 @@
       },
       confirm: {
         title: '请确认',
-        delete: '删除任务 {id} 的记录？任务数据不会保留。',
-        clearErrors: '清除全部失败记录？',
-        cancelQueued: '取消所有排队中的任务？',
+        again: '再点一次确认',
         cancelTask: '取消任务 {target}？已下载的文件会保留。',
         cancelSelected: '取消选中的 {n} 个进行中任务？已下载的文件会保留。',
         retrySelected: '重试选中的 {n} 个失败任务？',
-        retryVisible: '重试当前列表里的 {n} 个失败任务？',
-        batchDelete: '删除当前列表里 {n} 个已结束任务的记录？此操作不可撤销。'
+        retryVisible: '重试当前列表里的 {n} 个失败任务？'
       },
       label: { targets: '{n} 个目标', paths: '{n} 条路径', list: '列表 {id}' },
       rel: { now: '刚刚', min: '{n} 分钟前', hour: '{n} 小时前', day: '{n} 天前', futureMin: '{n} 分钟后', futureHour: '{n} 小时后', futureDay: '{n} 天后' }
@@ -183,6 +247,18 @@
     en: {
       a11y: { skip: 'Skip to content' },
       brand: { name: 'Download desk', latin: 'six views, one shell' },
+      nav: {
+        group: 'Main navigation', overview: 'Overview', tasks: 'Download', data: 'Data',
+        schedules: 'Schedules', logs: 'Logs', system: 'System'
+      },
+      common: {
+        loading: 'Loading…', refresh: 'Refresh', save: 'Save', cancel: 'Cancel', close: 'Close',
+        delete: 'Delete', retry: 'Retry', edit: 'Edit', reset: 'Reset', error: 'Something went wrong',
+        previous: 'Previous', next: 'Next', saved: 'Saved', deleted: 'Deleted', failed: 'Action failed',
+        fetchFailed: 'Could not load data', total: '{n} items', all: 'All', actions: 'Actions',
+        page: 'Page {page} / {pages}', pageSize: 'Per page', jumpTo: 'Go to', latest: 'Jump to latest',
+        confirm: 'Confirm', timeout: 'Request timed out, please try again'
+      },
       global: { unexpected: 'Something went wrong' },
       theme: { group: 'Appearance', light: 'Light', auto: 'System', dark: 'Dark', switched: 'Appearance: {mode}' },
       lang: { group: 'Language', switched: 'Language: {name}' },
@@ -199,9 +275,13 @@
         changeKey: 'change key'
       },
       banner: { shutdown: 'Server is shutting down; new tasks are rejected. Reload when it is back.' },
-      tasksView: { title: 'Download', sub: 'Queue downloads, mark items as downloaded and upload JSON exports; live and past tasks stay on this page.' },
-      composer: { title: 'New download' },
-      step: { target: 'Target', mode: 'Mode', options: 'Options' },
+      tasksView: {
+        title: 'Download',
+        sub: 'Queue downloads, mark items as downloaded and upload JSON exports; live and past tasks stay on this page.',
+        activeZero: 'queue idle',
+        activeN: '{n} in flight'
+      },
+      step: { target: 'Target' },
       target: {
         placeholder: '@handle, x.com link, list id or JSON path — one per line',
         hint: 'Accepts @screen_name, x.com/twitter.com links, numeric list ids, JSON paths; one path per line, spaces allowed',
@@ -220,6 +300,21 @@
         noRetry: 'no retry',
         none: 'no extra options for this mode'
       },
+      mark: {
+        toggle: 'Mark as downloaded only (no media)',
+        timeLabel: 'Mark timestamp (optional)',
+        timeHelp: 'Leave empty to mark up to now. “Mark everything” is not available over HTTP.',
+        unsupported: 'This target type cannot be marked. Use users, lists or following.'
+      },
+      upload: {
+        label: 'Upload .json files',
+        folder: 'Upload a folder',
+        files: '{n} file(s) selected',
+        folderFiles: '{n} file(s) selected (uploaded as a folder)',
+        help: 'Up to 400MB per file, .json only. Uploaded tasks cannot be retried.',
+        failed: 'Upload failed: {msg}',
+        ok: 'Uploaded {n} files, task queued'
+      },
       submit: { go: 'Start download', note: '⌘/Ctrl + Enter', busy: 'Sending…' },
       form: {
         empty: 'Add at least one target.',
@@ -235,9 +330,7 @@
       },
       queue: {
         title: 'In flight',
-        cancelQueued: 'Cancel queued',
-        refresh: 'Refresh',
-        empty: 'No tasks yet. Paste a target above, then press ⌘/Ctrl + Enter.'
+        cancelQueued: 'Cancel queued'
       },
       ledger: {
         pagerLabel: 'Ledger pagination',
@@ -245,23 +338,32 @@
         search: 'Search target / task id (/)',
         searchLabel: 'Search ledger',
         filterGroup: 'Filter by status',
-        empty: 'No records match the filter.',
-        prevPage: 'Previous',
-        nextPage: 'Next',
-        pageInfo: 'Page {page} / {pages} · {total} total',
-        jump: 'Page number',
         jumpBad: 'Page out of range',
         batchRetry: 'Retry failed',
         batchDelete: 'Clear finished',
         typeLabel: 'Filter by type',
         stageLabel: 'Filter by stage',
-        failedDetails: 'Failure details',
-        newTasks: '{n} new task(s) · view',
         rowHint: 'Click to open details',
-        batchTruncated: 'At most {n} are processed at once; {rest} skipped'
+        batchTruncated: 'At most {n} are processed at once; {rest} skipped',
+        colStatus: 'Status', colTarget: 'Target', colProgress: 'Progress', colTime: 'When', colActions: 'Actions',
+        emptyTitle: 'The ledger is empty',
+        emptyHint: 'Paste a handle, an x.com link, a list id or a JSON path above to start the first download.',
+        emptyFilter: 'No tasks match this filter',
+        clearFilters: 'Clear filters',
+        total: '{n} total',
+        duration: 'took {d}'
       },
       filter: { all: 'All', active: 'Active', completed: 'Done', failed: 'Failed', cancelled: 'Cancelled' },
       stageFilter: { all: 'All stages' },
+      typeFilter: {
+        all: 'All types', user: 'User download', following: 'Following download', profile: 'Profile only',
+        list: 'List download', mark: 'Mark downloaded', json: 'JSON import', batch: 'Mixed batch',
+        listProfile: 'List profile', retryAll: 'Retry all failed'
+      },
+      stage: {
+        syncing: 'syncing media', downloading: 'downloading', retrying: 'retrying', resolving: 'resolving',
+        profile: 'fetching profile', profile_warning: 'profile warning', marking: 'marking downloaded', completed: 'done'
+      },
       taskStatus: { queued: 'queued', running: 'running', completed: 'done', failed: 'failed', cancelled: 'cancelled' },
       taskType: {
         user_download: 'user',
@@ -277,6 +379,18 @@
       },
       metric: { downloaded: '{n} downloaded', failed: '{n} failed', profile: 'profile {n}', versioned: 'versions {n}', progress: '{done} / {total}' },
       ticket: { cancel: 'Cancel', retry: 'Retry', delete: 'Delete', stamp: 'filed', waiting: 'waiting for a worker' },
+      detail: {
+        title: 'Task details', close: 'Close', open: 'Details', loading: 'Loading task details…',
+        type: 'Type', target: 'Target', entryId: 'Entry ID',
+        created: 'Created', started: 'Started', ended: 'Ended',
+        downloaded: 'Downloaded', failedCount: 'Failed', profile: 'Profile',
+        raw: 'Raw JSON', failedDetails: 'Failure details',
+        overview: 'Overview', progressTitle: 'Progress', timeline: 'Timeline', result: 'Result',
+        duration: 'Duration', users: 'Users', lists: 'Lists', paths: 'Paths',
+        profileFailed: 'Profile failed', versioned: 'Versioned',
+        errorTitle: 'Error', removed: 'This task is no longer in the task list (it may have been deleted).',
+        copy: 'Copy', copied: 'Copied'
+      },
       errors: {
         title: 'Failure log',
         retryAll: 'Retry all',
@@ -284,11 +398,26 @@
         accountsOne: '{n} account failed',
         accountsMany: '{n} accounts failed',
         jsonOne: '{n} JSON import failed',
-        jsonMany: '{n} JSON imports failed'
+        jsonMany: '{n} JSON imports failed',
+        details: 'Details',
+        accountsTitle: 'Account failures',
+        accountsHint: 'entity id · failed tweets',
+        jsonTitle: 'JSON source failures',
+        jsonHint: 'grouped by source file',
+        colEntity: 'Entity', colTweets: 'Failed', colSource: 'Source file', colType: 'Source type',
+        moreRows: '{n} more rows not shown',
+        kindUser: 'user', kindList: 'list', unknownEntity: 'Unknown entity'
+      },
+      selection: {
+        count: '{n} selected',
+        clear: 'Clear selection',
+        cancel: 'Cancel tasks',
+        retry: 'Retry tasks',
+        delete: 'Delete records',
+        all: 'Select every task in this list',
+        one: 'Select task'
       },
       footer: {
-        root: 'root {path}',
-        db: 'db {users} users · {lists} lists · {entities} media',
         version: 'version {version}',
         note: 'TMD download desk · single page, zero build',
         repo: 'GitHub repository'
@@ -329,14 +458,11 @@
       },
       confirm: {
         title: 'Please confirm',
-        delete: 'Delete the record for task {id}?',
-        clearErrors: 'Clear the whole failure log?',
-        cancelQueued: 'Cancel every queued task?',
+        again: 'Click again to confirm',
         cancelTask: 'Cancel task {target}? Files already downloaded are kept.',
         cancelSelected: 'Cancel the {n} selected in-flight tasks? Files already downloaded are kept.',
         retrySelected: 'Retry the {n} selected failed tasks?',
-        retryVisible: 'Retry the {n} failed tasks in this list?',
-        batchDelete: 'Delete the records of {n} finished tasks in this list? This cannot be undone.'
+        retryVisible: 'Retry the {n} failed tasks in this list?'
       },
       label: { targets: '{n} targets', paths: '{n} paths', list: 'list {id}' },
       rel: { now: 'just now', min: '{n} min ago', hour: '{n} h ago', day: '{n} d ago', futureMin: 'in {n} min', futureHour: 'in {n} h', futureDay: 'in {n} d' }
@@ -369,10 +495,7 @@
     files: [],
     folderFiles: [],
     flags: { auto_follow: false, follow_members: false, skip_profile: false, no_retry: false },
-    config: null,
-    schedules: null,
     health: null,
-    dbStats: null,
     stats: null,
     queue: null,
     auth: 'unknown',
@@ -725,7 +848,7 @@
   // 默认 20s 超时：弱网/后端卡住时不能让界面无限停在骨架屏。调用方可传 timeout: 0 关闭。
   var REQUEST_TIMEOUT_MS = 20000;
 
-  function request(path, options) {
+  function fetchWithAuth(path, init, options) {
     options = options || {};
     // 停机后不再发新请求：服务端已退出，重试只会刷网络错误。
     if (state.stopped) {
@@ -733,22 +856,19 @@
       refused.stopped = true;
       return Promise.reject(refused);
     }
-    var init = { method: options.method || 'GET', headers: authHeaders() };
-    if (options.body !== undefined) {
-      init.headers['Content-Type'] = 'application/json';
-      init.body = JSON.stringify(options.body);
-    }
-    if (options.signal) init.signal = options.signal;
+    var reqInit = Object.assign({}, init || {});
+    reqInit.headers = Object.assign({}, authHeaders(), reqInit.headers || {});
+    if (options.signal) reqInit.signal = options.signal;
     var timer = 0;
     var timeoutMs = options.timeout === undefined ? REQUEST_TIMEOUT_MS : options.timeout;
     var controller = null;
     if (timeoutMs > 0 && !options.signal && typeof AbortController === 'function') {
       controller = new AbortController();
-      init.signal = controller.signal;
+      reqInit.signal = controller.signal;
       timer = setTimeout(function () { controller.abort(); }, timeoutMs);
     }
     var clear = function () { if (timer) { clearTimeout(timer); timer = 0; } };
-    return fetch(path, init).catch(function (err) {
+    return fetch(path, reqInit).catch(function (err) {
       clear();
       if (err && err.name === 'AbortError') {
         var timeoutErr = new Error(t('common.timeout'));
@@ -759,34 +879,79 @@
       throw err;
     }).then(function (res) {
       clear();
-      return res.text().then(function (text) {
-        var json = parseBody(text);
-        if (res.ok) return unwrap(json);
-        if (res.status === 401) {
-          // X-Token-Type: expired → 先用 refresh 续期再重试一次；missing/invalid → 弹登录
-          var tokenType = res.headers.get('X-Token-Type') || '';
-          if (tokenType === 'expired' && state.token && !options.retried) {
-            options.retried = true;
-            return tryRefresh().then(function (renewed) {
-              if (renewed) return request(path, options);
-              onUnauthorized();
-              var expiredErr = new Error('unauthorized');
-              expiredErr.status = 401;
-              throw expiredErr;
-            });
-          }
-          onUnauthorized();
-          var authErr = new Error('unauthorized');
-          authErr.status = 401;
-          throw authErr;
+      if (res.status === 401) {
+        // X-Token-Type: expired → 先用 refresh 续期再重试一次；missing/invalid → 弹登录
+        var tokenType = res.headers.get('X-Token-Type') || '';
+        if (tokenType === 'expired' && state.token && !options.retried) {
+          var nextOptions = Object.assign({}, options, { retried: true });
+          return tryRefresh().then(function (renewed) {
+            if (renewed) return fetchWithAuth(path, init, nextOptions);
+            onUnauthorized();
+            var expiredErr = new Error('unauthorized');
+            expiredErr.status = 401;
+            throw expiredErr;
+          });
         }
-        var message = (json && (json.error || json.detail)) || ('HTTP ' + res.status);
-        var err = new Error(message);
-        err.status = res.status;
-        err.payload = json;
-        throw err;
-      });
+        onUnauthorized();
+        var authErr = new Error('unauthorized');
+        authErr.status = 401;
+        throw authErr;
+      }
+      return res;
     }, function (err) { clear(); throw err; });
+  }
+
+  function parseErrorResponse(res, text) {
+    var json = parseBody(text);
+    var message = (json && (json.error || json.detail)) || ('HTTP ' + res.status);
+    var err = new Error(message);
+    err.status = res.status;
+    err.payload = json;
+    return err;
+  }
+
+  function request(path, options) {
+    options = options || {};
+    var init = { method: options.method || 'GET', headers: {} };
+    if (options.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(options.body);
+    }
+    return fetchWithAuth(path, init, options).then(function (res) {
+      return res.text().then(function (text) {
+        if (res.ok) return unwrap(parseBody(text));
+        throw parseErrorResponse(res, text);
+      });
+    });
+  }
+
+  // multipart 上传不设置 Content-Type，由浏览器自动附加 boundary。
+  function upload(path, formData, options) {
+    return fetchWithAuth(path, { method: 'POST', body: formData }, options).then(function (res) {
+      return res.text().then(function (text) {
+        if (res.ok) return unwrap(parseBody(text));
+        throw parseErrorResponse(res, text);
+      });
+    });
+  }
+
+  function fetchBlob(path, options) {
+    return fetchWithAuth(path, { method: 'GET' }, options).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (text) {
+          throw parseErrorResponse(res, text);
+        });
+      }
+      var disp = res.headers.get('Content-Disposition') || '';
+      var match = disp.match(/filename\*=UTF-8''([^;\n]+)|filename="?([^";\n]+)"?/i);
+      var filename = '';
+      if (match) {
+        filename = match[1] ? decodeURIComponent(match[1]) : (match[2] || '').trim();
+      }
+      return res.blob().then(function (blob) {
+        return { blob: blob, filename: filename, response: res };
+      });
+    });
   }
 
   function onUnauthorized() {
@@ -847,6 +1012,7 @@
   // 服务器停机后界面进入只读停机态：停掉轮询与 SSE，禁掉会写服务器的操作，
   // 只留刷新页面。反复请求已关闭的服务端只会刷一堆网络错误。
   var stoppedState = false;
+  var queueTimer = 0;
 
   function enterStoppedState() {
     var banner = $('#shutdown-banner');
@@ -855,12 +1021,18 @@
     stoppedState = true;
     state.stopped = true;
     clearProactiveRefresh();
+    if (queueTimer) { clearInterval(queueTimer); queueTimer = 0; }
     if (state.es) { try { state.es.close(); } catch (e) { /* ignore */ } state.es = null; }
     document.documentElement.setAttribute('data-stopped', 'true');
     $$('[data-action="shutdown"], [data-action="clear-errors"], [data-action="trigger-all"], [data-action="reload"]').forEach(function (el) {
       el.disabled = true;
     });
-    if (typeof state.onStopped === 'function') { try { state.onStopped(); } catch (e) { /* ignore */ } }
+    Object.keys(viewInstances).forEach(function (id) {
+      var inst = viewInstances[id];
+      if (inst && typeof inst.onHide === 'function') {
+        try { inst.onHide(); } catch (e) { /* ignore */ }
+      }
+    });
   }
 
   var lastGlobalError = { message: '', at: 0 };
@@ -872,7 +1044,8 @@
     if (text && text === lastGlobalError.message && now - lastGlobalError.at < 5000) return;
     lastGlobalError = { message: text, at: now };
     console.error('[tmd]', text);
-    toast('error', t('global.unexpected') + (text ? '：' + text.slice(0, 120) : ''));
+    var sep = state.lang === 'en' ? ': ' : '：';
+    toast('error', t('global.unexpected') + (text ? sep + text.slice(0, 120) : ''));
   }
 
   // 兜底：异步链路上没 catch 的异常也要让用户看见，而不是只剩控制台。
@@ -1396,32 +1569,22 @@
     var endpoint = folder ? '/api/v1/json/folder/download' : '/api/v1/json/file/download';
 
     setSubmitting(true);
-    fetch(endpoint, { method: 'POST', headers: authHeaders(), body: form })
-      .then(function (res) {
-        return res.text().then(function (text) {
-          var json = parseBody(text);
-          if (res.ok) {
-            unwrap(json);
-            toast('success', t('upload.ok', { n: files.length }));
-            state.files = [];
-            state.folderFiles = [];
-            var input = $('#json-files');
-            if (input) input.value = '';
-            var folderInput = $('#json-folder');
-            if (folderInput) folderInput.value = '';
-            var filesLabel = $('#upload-files');
-            if (filesLabel) filesLabel.textContent = '';
-            $('#target-input').value = '';
-            lsSet(DRAFT_KEY, '');
-            updateTargetHint();
-            resetTextareaHeight();
-            loadTasks();
-            return;
-          }
-          if (res.status === 401) { onUnauthorized(); return; }
-          var message = (json && (json.error || json.detail)) || ('HTTP ' + res.status);
-          throw new Error(message);
-        });
+    upload(endpoint, form)
+      .then(function () {
+        toast('success', t('upload.ok', { n: files.length }));
+        state.files = [];
+        state.folderFiles = [];
+        var input = $('#json-files');
+        if (input) input.value = '';
+        var folderInput = $('#json-folder');
+        if (folderInput) folderInput.value = '';
+        var filesLabel = $('#upload-files');
+        if (filesLabel) filesLabel.textContent = '';
+        $('#target-input').value = '';
+        lsSet(DRAFT_KEY, '');
+        updateTargetHint();
+        resetTextareaHeight();
+        loadTasks();
       })
       .catch(function (err) {
         if (err.status !== 401) showFormError(t('upload.failed', { msg: err.message }));
@@ -1492,7 +1655,6 @@
 
     es.addEventListener('schedules', function (event) {
       var payload = parseBody(event.data);
-      state.schedules = payload || null;
       emit('schedules', payload);
     });
 
@@ -2076,7 +2238,7 @@
 
     var empty = $('#ledger-empty');
     if (empty) {
-      var filtered = state.filter !== 'all' || !!state.query || state.type !== 'all';
+      var filtered = state.filter !== 'all' || !!state.query || state.type !== 'all' || state.stage !== 'all';
       empty.hidden = items.length > 0 || (state.ledger.loading && !items.length);
       if (!empty.hidden) renderLedgerEmpty(filtered);
     }
@@ -2320,10 +2482,9 @@
 
   // 只列出非零的来源：0 个账号失败不该占据一行文案。
   function errorsSummary(users, json) {
-    var en = state.lang === 'en';
     var parts = [];
-    if (users > 0) parts.push(en ? t(users === 1 ? 'errors.accountsOne' : 'errors.accountsMany', { n: users }) : t('errors.accounts', { n: users }));
-    if (json > 0) parts.push(en ? t(json === 1 ? 'errors.jsonOne' : 'errors.jsonMany', { n: json }) : t('errors.jsonSources', { n: json }));
+    if (users > 0) parts.push(t(users === 1 ? 'errors.accountsOne' : 'errors.accountsMany', { n: users }));
+    if (json > 0) parts.push(t(json === 1 ? 'errors.jsonOne' : 'errors.jsonMany', { n: json }));
     return parts.join(' · ');
   }
 
@@ -2471,24 +2632,119 @@
     setTimeout(close, kind === 'error' ? 8000 : 4500);
   }
 
+  function errToast(err, fallback) {
+    if (err && err.status === 401) return;
+    toast('error', (err && err.message) || fallback || t('common.failed'));
+  }
+
+  function setBusy(el, busy) {
+    if (!el) return;
+    el.disabled = !!busy;
+    if (el.classList) el.classList.toggle('btn--busy', !!busy);
+  }
+
+  function showDialog(dialog) {
+    if (!dialog) return;
+    if (typeof dialog.showModal === 'function') {
+      if (!dialog.open) dialog.showModal();
+    } else {
+      dialog.setAttribute('open', 'open');
+    }
+  }
+
+  function hideDialog(dialog) {
+    if (!dialog) return;
+    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+    else dialog.removeAttribute('open');
+  }
+
+  function bindDialog(dialog, opts) {
+    if (!dialog) return { open: function () { }, close: function () { return true; }, forceClose: function () { }, destroy: function () { } };
+    var o = opts || {};
+    function requestClose(source) {
+      if (typeof o.canClose === 'function' && o.canClose(source) === false) return false;
+      hideDialog(dialog);
+      if (typeof o.onClose === 'function') o.onClose(source);
+      return true;
+    }
+    function onClick(event) {
+      if (o.backdropClose !== false && event.target === dialog) {
+        requestClose('backdrop');
+        return;
+      }
+      var closeBtn = event.target.closest ? event.target.closest('[data-dialog-close]') : null;
+      if (closeBtn && dialog.contains(closeBtn)) requestClose('button');
+    }
+    function onCancel(event) {
+      event.preventDefault();
+      requestClose('cancel');
+    }
+    dialog.addEventListener('click', onClick);
+    dialog.addEventListener('cancel', onCancel);
+    return {
+      open: function () { showDialog(dialog); },
+      close: function (source) { return requestClose(source || 'api'); },
+      forceClose: function () {
+        hideDialog(dialog);
+        if (typeof o.onClose === 'function') o.onClose('force');
+      },
+      destroy: function () {
+        dialog.removeEventListener('click', onClick);
+        dialog.removeEventListener('cancel', onCancel);
+      }
+    };
+  }
+
+  function bindPager(container, handlers) {
+    if (!container) return function () { };
+    var h = handlers || {};
+    function onClick(event) {
+      var btn = event.target.closest ? event.target.closest('[data-act]') : null;
+      if (!btn || !container.contains(btn)) return;
+      var act = btn.getAttribute('data-act');
+      if (act === 'prev' && h.onPrev) h.onPrev(event);
+      else if (act === 'next' && h.onNext) h.onNext(event);
+      else if (act === 'latest' && h.onLatest) h.onLatest(event);
+      else if (act === 'page' && h.onPage) h.onPage(btn.getAttribute('data-page'), event);
+    }
+    function onKeydown(event) {
+      if (event.key !== 'Enter') return;
+      if (!event.target.closest || !event.target.closest('[data-role="page-jump"]')) return;
+      event.preventDefault();
+      if (h.onJump) h.onJump(event.target.value, event);
+    }
+    function onChange(event) {
+      if (event.target.closest && event.target.closest('[data-role="page-jump"]')) {
+        if (h.onJump) h.onJump(event.target.value, event);
+        return;
+      }
+      var size = event.target.closest ? event.target.closest('[data-act="pagesize"]') : null;
+      if (size && h.onPageSize) h.onPageSize(Number(size.value), event);
+    }
+    container.addEventListener('click', onClick);
+    container.addEventListener('keydown', onKeydown);
+    container.addEventListener('change', onChange);
+    return function () {
+      container.removeEventListener('click', onClick);
+      container.removeEventListener('keydown', onKeydown);
+      container.removeEventListener('change', onChange);
+    };
+  }
+
   /* ---------------- auth dialog ---------------- */
 
   function openAuth() {
     var dialog = $('#auth-dialog');
     if (!dialog || dialog.open) return;
     state.authOpen = true;
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', 'open');
+    showDialog(dialog);
     var input = $('#auth-key');
     if (input) setTimeout(function () { input.focus(); }, 30);
   }
 
   function closeAuth() {
-    var dialog = $('#auth-dialog');
     state.authOpen = false;
-    if (!dialog) return;
-    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-    else dialog.removeAttribute('open');
+    hideDialog($('#auth-dialog'));
   }
 
   function submitAuth(event) {
@@ -2646,8 +2902,7 @@
   }
 
   function settleConfirm(value) {
-    var dialog = $('#confirm-dialog');
-    if (dialog && dialog.open) { try { dialog.close(); } catch (e) { /* ignore */ } }
+    hideDialog($('#confirm-dialog'));
     var resolve = confirmPending;
     confirmPending = null;
     if (resolve) resolve(!!value);
@@ -2658,16 +2913,16 @@
     if (!dialog) return;
     dialog.addEventListener('click', function (event) {
       var btn = event.target.closest ? event.target.closest('[data-confirm]') : null;
-      if (btn) { settleConfirm(btn.getAttribute('data-confirm') === 'true'); return; }
-      if (event.target === dialog) settleConfirm(false);
+      if (btn) settleConfirm(btn.getAttribute('data-confirm') === 'true');
     });
-    dialog.addEventListener('cancel', function (event) {
-      event.preventDefault();
-      settleConfirm(false);
+    bindDialog(dialog, {
+      onClose: function (source) {
+        if (source === 'backdrop' || source === 'cancel') settleConfirm(false);
+      }
     });
   }
 
-  function cancelTask(id) {
+  function cancelTask(id, onDone) {
     if (taskPending(id) || state.detail.busy) return;
     var task = (state.tasks || []).filter(function (item) { return item.task_id === id; })[0];
     var label = task ? taskTarget(task) : shortId(id);
@@ -2675,18 +2930,30 @@
       if (!ok) return;
       setTaskBusy(id, true);
       request('/api/v1/tasks/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
-        .then(function () { toast('success', t('toast.cancelled')); loadTasks(); loadLedger('keep'); return refreshDetail(id); })
-        .catch(function (err) { if (err.status !== 401) toast('error', err.message); })
+        .then(function () {
+          toast('success', t('toast.cancelled'));
+          loadTasks();
+          loadLedger('keep');
+          if (typeof onDone === 'function') onDone();
+          return refreshDetail(id);
+        })
+        .catch(errToast)
         .then(function () { setTaskBusy(id, false); });
     });
   }
 
-  function retryTask(id) {
+  function retryTask(id, onDone) {
     if (taskPending(id) || state.detail.busy) return;
     setTaskBusy(id, true);
     request('/api/v1/tasks/' + encodeURIComponent(id) + '/retry', { method: 'POST' })
-      .then(function () { toast('success', t('toast.retried')); loadTasks(); loadLedger('keep'); return refreshDetail(id); })
-      .catch(function (err) { if (err.status !== 401) toast('error', err.message); })
+      .then(function () {
+        toast('success', t('toast.retried'));
+        loadTasks();
+        loadLedger('keep');
+        if (typeof onDone === 'function') onDone();
+        return refreshDetail(id);
+      })
+      .catch(errToast)
       .then(function () { setTaskBusy(id, false); });
   }
 
@@ -2783,10 +3050,7 @@
   /* ---------------- task detail dialog ---------------- */
 
   function closeTaskDialog() {
-    var dialog = $('#task-dialog');
-    if (!dialog) return;
-    if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-    else dialog.removeAttribute('open');
+    hideDialog($('#task-dialog'));
     state.detail.id = '';
     state.detail.task = null;
     state.detail.json = '';
@@ -2805,11 +3069,7 @@
     var cached = (state.tasks || []).filter(function (task) { return task.task_id === id; })[0];
     if (cached) renderTaskDetail(cached);
     else body.innerHTML = '<p class="muted small">' + esc(t('detail.loading')) + '</p>';
-    if (typeof dialog.showModal === 'function') {
-      if (!dialog.open) dialog.showModal();
-    } else {
-      dialog.setAttribute('open', 'open');
-    }
+    showDialog(dialog);
     request('/api/v1/tasks/' + encodeURIComponent(id))
       .then(function (task) {
         // 打开期间用户可能切到别的任务，迟到的响应不能覆盖当前详情。
@@ -3248,46 +3508,26 @@
     });
 
     // 分页器整块由 renderLedgerPager 重建，事件统一委托到容器上。
-    var ledgerPager = $('#ledger-pager');
-    if (ledgerPager) {
-      ledgerPager.addEventListener('click', function (event) {
-        var btn = event.target.closest ? event.target.closest('[data-act]') : null;
-        if (!btn || !ledgerPager.contains(btn)) return;
-        var act = btn.getAttribute('data-act');
-        if (act === 'prev') {
-          if (state.ledger.loading || state.ledger.page <= 1) return;
-          state.ledger.page -= 1;
-          loadLedger('page');
-          return;
-        }
-        if (act === 'next') {
-          if (state.ledger.loading || state.ledger.page >= state.ledger.pages) return;
-          state.ledger.page += 1;
-          loadLedger('page');
-          return;
-        }
-        if (act === 'page') goLedgerPage(btn.getAttribute('data-page'));
-      });
-      ledgerPager.addEventListener('keydown', function (event) {
-        if (event.key !== 'Enter') return;
-        if (!event.target.closest || !event.target.closest('[data-role="page-jump"]')) return;
-        event.preventDefault();
-        goLedgerPage(event.target.value);
-      });
-      ledgerPager.addEventListener('change', function (event) {
-        if (event.target.closest && event.target.closest('[data-role="page-jump"]')) {
-          goLedgerPage(event.target.value);
-          return;
-        }
-        var size = event.target.closest ? event.target.closest('[data-act="pagesize"]') : null;
-        if (size) {
-          state.ledger.pageSize = Number(size.value) || LEDGER_PAGE;
-          state.ledger.page = 1;
-          saveLedgerView();
-          loadLedger('reset');
-        }
-      });
-    }
+    bindPager($('#ledger-pager'), {
+      onPrev: function () {
+        if (state.ledger.loading || state.ledger.page <= 1) return;
+        state.ledger.page -= 1;
+        loadLedger('page');
+      },
+      onNext: function () {
+        if (state.ledger.loading || state.ledger.page >= state.ledger.pages) return;
+        state.ledger.page += 1;
+        loadLedger('page');
+      },
+      onPage: function (page) { goLedgerPage(page); },
+      onJump: function (value) { goLedgerPage(value); },
+      onPageSize: function (size) {
+        state.ledger.pageSize = size || LEDGER_PAGE;
+        state.ledger.page = 1;
+        saveLedgerView();
+        loadLedger('reset');
+      }
+    });
 
     $('#btn-batch-retry').addEventListener('click', function () { batchRetryVisible(); });
     $('#btn-batch-delete').addEventListener('click', function (event) { batchDeleteVisible(event.currentTarget); });
@@ -3317,15 +3557,14 @@
     $('#task-body').addEventListener('click', onListAction);
     $('#task-close').addEventListener('click', closeTaskDialog);
     $('#task-dialog-close').addEventListener('click', closeTaskDialog);
-    $('#task-dialog').addEventListener('cancel', closeTaskDialog);
-    // 点击遮罩关闭：target 是 dialog 本身才算遮罩（点内容区 target 在内部节点上）。
-    $('#task-dialog').addEventListener('click', function (event) {
-      if (event.target === event.currentTarget) closeTaskDialog();
-    });
+    bindDialog($('#task-dialog'), { onClose: closeTaskDialog });
 
     $('#auth-form').addEventListener('submit', submitAuth);
     $('#auth-cancel').addEventListener('click', closeAuth);
-    $('#auth-dialog').addEventListener('cancel', function () { state.authOpen = false; });
+    bindDialog($('#auth-dialog'), {
+      backdropClose: false,
+      onClose: function () { state.authOpen = false; }
+    });
     bindConfirmDialog();
 
     // 页面重新可见时补一次全量状态，避免后台标签页漏掉 SSE 快照
@@ -3339,7 +3578,8 @@
       loadAll();
     });
 
-    setInterval(function () {
+    queueTimer = setInterval(function () {
+      if (document.hidden || stoppedState) return;
       request('/api/v1/queue/status')
         .then(function (data) { state.queue = data || null; renderStatus(); })
         .catch(function () { });
@@ -3393,40 +3633,7 @@
     else if (action === 'delete') deleteTask(id, btn);
   }
 
-  /* ---------------- shell: shared i18n words ---------------- */
-
-  var SHELL_I18N = {
-    'zh-CN': {
-      nav: {
-        group: '主导航', overview: '总览', tasks: '下载', data: '数据',
-        schedules: '计划', logs: '日志', system: '系统'
-      },
-      common: {
-        loading: '加载中…', refresh: '刷新', save: '保存', cancel: '取消', close: '关闭',
-        delete: '删除', retry: '重试', edit: '编辑', reset: '重置', error: '出错了',
-        previous: '上一页', next: '下一页', saved: '已保存', deleted: '已删除',
-        failed: '操作失败', fetchFailed: '加载失败', total: '共 {n} 条', all: '全部',
-        actions: '操作', yes: '是', no: '否', never: '从未',
-        page: '第 {page} / {pages} 页', pageSize: '每页', jumpTo: '跳至', latest: '跳到最新', confirm: '确认',
-        timeout: '请求超时，请稍后重试'
-      }
-    },
-    en: {
-      nav: {
-        group: 'Main navigation', overview: 'Overview', tasks: 'Download', data: 'Data',
-        schedules: 'Schedules', logs: 'Logs', system: 'System'
-      },
-      common: {
-        loading: 'Loading…', refresh: 'Refresh', save: 'Save', cancel: 'Cancel', close: 'Close',
-        delete: 'Delete', retry: 'Retry', edit: 'Edit', reset: 'Reset', error: 'Something went wrong',
-        previous: 'Previous', next: 'Next', saved: 'Saved', deleted: 'Deleted', failed: 'Action failed',
-        fetchFailed: 'Could not load data', total: '{n} items', all: 'All', actions: 'Actions',
-        yes: 'Yes', no: 'No', never: 'Never', page: 'Page {page} / {pages}', pageSize: 'Per page',
-        jumpTo: 'Go to', latest: 'Jump to latest', confirm: 'Confirm',
-        timeout: 'Request timed out, please try again'
-      }
-    }
-  };
+  /* ---------------- shell: i18n registration helper ---------------- */
 
   function mergeDict(target, source) {
     if (!source) return target;
@@ -3441,171 +3648,6 @@
     });
     return target;
   }
-
-  mergeDict(I18N['zh-CN'], SHELL_I18N['zh-CN']);
-  mergeDict(I18N['en'], SHELL_I18N['en']);
-
-  var TASKS_I18N = {
-    'zh-CN': {
-      mark: {
-        label: '动作',
-        toggle: '仅标记为已下载（不下载媒体）',
-        timeLabel: '标记时间（可选）',
-        timeHelp: '留空表示标记到此刻；接口不支持「全量标记」。',
-        unsupported: '这种目标类型不支持仅标记，请换成用户 / 列表 / 关注。'
-      },
-      upload: {
-        label: '上传 .json 文件',
-        folder: '上传文件夹',
-        files: '已选择 {n} 个文件',
-        folderFiles: '已选择 {n} 个文件（按目录上传）',
-        help: '单文件 ≤400MB，仅 .json；上传生成的任务不可重试。',
-        failed: '上传失败：{msg}',
-        ok: '已上传 {n} 个文件，任务已入队'
-      },
-      detail: {
-        title: '任务详情', close: '关闭', open: '详情', loading: '正在加载任务详情…',
-        status: '状态', type: '类型', target: '目标', taskId: '任务 ID', entryId: '条目 ID',
-        created: '创建时间', started: '开始时间', ended: '结束时间', stage: '阶段',
-        progress: '进度', downloaded: '已下载', failedCount: '失败数', profile: '补档',
-        message: '结果信息', raw: '原始 JSON', failedDetails: '失败明细',
-        overview: '概览', progressTitle: '进度', timeline: '时间线', result: '结果',
-        duration: '耗时', users: '用户', lists: '列表', paths: '文件路径',
-        profileFailed: '补档失败', versioned: '版本化更新',
-        errorTitle: '错误', removed: '该任务已不在任务列表中（可能已被删除）。'
-      }
-    },
-    'en': {
-      mark: {
-        label: 'Action',
-        toggle: 'Mark as downloaded only (no media)',
-        timeLabel: 'Mark timestamp (optional)',
-        timeHelp: 'Leave empty to mark up to now. “Mark everything” is not available over HTTP.',
-        unsupported: 'This target type cannot be marked. Use users, lists or following.'
-      },
-      upload: {
-        label: 'Upload .json files',
-        folder: 'Upload a folder',
-        files: '{n} file(s) selected',
-        folderFiles: '{n} file(s) selected (uploaded as a folder)',
-        help: 'Up to 400MB per file, .json only. Uploaded tasks cannot be retried.',
-        failed: 'Upload failed: {msg}',
-        ok: 'Uploaded {n} files, task queued'
-      },
-      detail: {
-        title: 'Task details', close: 'Close', open: 'Details', loading: 'Loading task details…',
-        status: 'Status', type: 'Type', target: 'Target', taskId: 'Task ID', entryId: 'Entry ID',
-        created: 'Created', started: 'Started', ended: 'Ended', stage: 'Stage',
-        progress: 'Progress', downloaded: 'Downloaded', failedCount: 'Failed', profile: 'Profile',
-        message: 'Result', raw: 'Raw JSON', failedDetails: 'Failure details',
-        overview: 'Overview', progressTitle: 'Progress', timeline: 'Timeline', result: 'Result',
-        duration: 'Duration', users: 'Users', lists: 'Lists', paths: 'Paths',
-        profileFailed: 'Profile failed', versioned: 'Versioned',
-        errorTitle: 'Error', removed: 'This task is no longer in the task list (it may have been deleted).'
-      }
-    }
-  };
-
-  mergeDict(I18N['zh-CN'], TASKS_I18N['zh-CN']);
-  mergeDict(I18N['en'], TASKS_I18N['en']);
-
-  /* 下载页控制台化后的文案（台账列头、空态动作、进行中计数、复制） */
-  var CONSOLE_I18N = {
-    'zh-CN': {
-      tasksView: { activeZero: '队列空闲', activeN: '{n} 个进行中' },
-      ledger: {
-        colStatus: '状态', colTarget: '目标', colProgress: '进度', colTime: '时间', colActions: '操作',
-        emptyTitle: '台账还是空的',
-        emptyHint: '在上方粘贴 @handle、x.com 链接、列表 id 或 JSON 路径，开始第一个下载。',
-        emptyFilter: '当前筛选下没有任务',
-        clearFilters: '清除筛选',
-        total: '共 {n} 条',
-        duration: '耗时 {d}',
-        copyId: '复制任务 ID'
-      },
-      stage: {
-        syncing: '同步媒体', downloading: '下载中', retrying: '重试中', resolving: '解析目标',
-        profile: '获取资料', profile_warning: '资料警告', marking: '标记已下载', completed: '已完成'
-      },
-      detail: { copy: '复制', copied: '已复制' },
-      upload: { hint: '上传的文件按来源目录分组导入' },
-      typeFilter: {
-        all: '全部类型', user: '用户下载', following: '关注下载', profile: '仅补档',
-        list: '列表下载', mark: '标记已下载', json: 'JSON 导入', batch: '混合批量',
-        listProfile: '列表补档', retryAll: '全量重试'
-      },
-      confirm: { again: '再点一次确认' },
-      errors: {
-        title: '失败记录',
-        details: '明细',
-        accountsTitle: '账号失败',
-        accountsHint: '实体 ID · 失败推文数',
-        jsonTitle: 'JSON 来源失败',
-        jsonHint: '按来源文件统计',
-        colEntity: '实体', colTweets: '失败推文', colSource: '来源文件', colType: '来源类型',
-        moreRows: '另有 {n} 条未展开',
-        kindUser: '用户', kindList: '列表', unknownEntity: '未知实体'
-      },
-      selection: {
-        count: '已选 {n} 项',
-        clear: '取消选择',
-        cancel: '取消任务',
-        retry: '重试任务',
-        delete: '删除记录',
-        all: '选择当前列表全部任务',
-        one: '选择任务',
-        empty: '当前列表没有选中项'
-      }
-    },
-    en: {
-      tasksView: { activeZero: 'queue idle', activeN: '{n} in flight' },
-      ledger: {
-        colStatus: 'Status', colTarget: 'Target', colProgress: 'Progress', colTime: 'When', colActions: 'Actions',
-        emptyTitle: 'The ledger is empty',
-        emptyHint: 'Paste a handle, an x.com link, a list id or a JSON path above to start the first download.',
-        emptyFilter: 'No tasks match this filter',
-        clearFilters: 'Clear filters',
-        total: '{n} total',
-        duration: 'took {d}',
-        copyId: 'Copy task id'
-      },
-      stage: {
-        syncing: 'syncing media', downloading: 'downloading', retrying: 'retrying', resolving: 'resolving',
-        profile: 'fetching profile', profile_warning: 'profile warning', marking: 'marking downloaded', completed: 'done'
-      },
-      detail: { copy: 'Copy', copied: 'Copied' },
-      upload: { hint: 'Uploaded files are grouped by their source directory' },
-      typeFilter: {
-        all: 'All types', user: 'User download', following: 'Following download', profile: 'Profile only',
-        list: 'List download', mark: 'Mark downloaded', json: 'JSON import', batch: 'Mixed batch',
-        listProfile: 'List profile', retryAll: 'Retry all failed'
-      },
-      confirm: { again: 'Click again to confirm' },
-      errors: {
-        title: 'Failure log',
-        details: 'Details',
-        accountsTitle: 'Account failures',
-        accountsHint: 'entity id · failed tweets',
-        jsonTitle: 'JSON source failures',
-        jsonHint: 'grouped by source file',
-        colEntity: 'Entity', colTweets: 'Failed', colSource: 'Source file', colType: 'Source type',
-        moreRows: '{n} more rows not shown',
-        kindUser: 'user', kindList: 'list', unknownEntity: 'Unknown entity'
-      },
-      selection: {
-        count: '{n} selected',
-        clear: 'Clear selection',
-        cancel: 'Cancel tasks',
-        retry: 'Retry tasks',
-        delete: 'Delete records',
-        all: 'Select every task in this list',
-        one: 'Select task',
-        empty: 'Nothing selected in this list'
-      }
-    }
-  };
-  mergeDict(I18N['zh-CN'], CONSOLE_I18N['zh-CN']);
-  mergeDict(I18N['en'], CONSOLE_I18N['en']);
 
   function i18nAdd(dict) {
     if (!dict) return;
@@ -3653,6 +3695,7 @@
 
   var viewDefs = {};
   var viewInstances = {};
+  var viewLang = {};
   var currentView = 'tasks';
 
   function routeId(pathname) {
@@ -3691,6 +3734,7 @@
     try {
       var instance = def.mount(root, API);
       viewInstances[id] = instance || {};
+      viewLang[id] = state.lang;
     } catch (e) {
       console.error('[tmd] view "' + id + '" failed to mount', e);
       viewInstances[id] = {};
@@ -3701,10 +3745,14 @@
   function unmountView(id) {
     var instance = viewInstances[id];
     if (!instance) return;
+    if (typeof instance.onHide === 'function') {
+      try { instance.onHide(); } catch (e) { console.error(e); }
+    }
     if (typeof instance.destroy === 'function') {
       try { instance.destroy(); } catch (e) { console.error(e); }
     }
     viewInstances[id] = null;
+    delete viewLang[id];
     var root = viewRoot(id);
     if (root) root.innerHTML = '';
   }
@@ -3723,6 +3771,10 @@
   function activateView(id) {
     if (!routePath(id) || !routeId(routePath(id))) id = 'overview';
     if (!viewRoot(id)) id = 'overview';
+    var prevView = currentView;
+    if (prevView && prevView !== id && viewInstances[prevView] && typeof viewInstances[prevView].onHide === 'function') {
+      try { viewInstances[prevView].onHide(); } catch (e) { console.error(e); }
+    }
     currentView = id;
     $$('.view').forEach(function (section) {
       section.hidden = section.getAttribute('data-view') !== id;
@@ -3742,7 +3794,14 @@
     }
     document.title = 'TMD · ' + t('nav.' + id);
     if (viewDefs[id]) {
-      if (!viewInstances[id]) mountView(id);
+      if (!viewInstances[id]) {
+        mountView(id);
+      } else if (viewLang[id] !== state.lang) {
+        unmountView(id);
+        mountView(id);
+      } else if (typeof viewInstances[id].onShow === 'function') {
+        try { viewInstances[id].onShow(); } catch (e) { console.error(e); }
+      }
     } else if (id !== 'tasks') {
       viewNotice(viewRoot(id), t('common.loading'));
     }
@@ -3860,7 +3919,9 @@
     },
     del: function (path) {
       return request(path, { method: 'DELETE' });
-    }
+    },
+    upload: upload,
+    fetchBlob: fetchBlob
   };
 
   // showTasks 让其它视图带筛选条件打开台账：总览的状态卡与失败卡走这里，
@@ -3901,9 +3962,12 @@
     },
     api: API,
     toast: toast,
+    errToast: errToast,
+    setBusy: setBusy,
     // 仅同步守卫（丢弃未保存修改、离开页面）继续用系统框；破坏性操作走 ask。
     confirm: function (message) { return window.confirm(message); },
     ask: confirmDialog,
+    bindDialog: bindDialog,
     fmtTime: fmtTime,
     fmtDateTime: fmtDateTime,
     fmtDate: fmtDate,
@@ -3911,16 +3975,22 @@
     relTime: fmtRelative,
     toLocalInput: toLocalInput,
     pagerHtml: pagerHtml,
+    bindPager: bindPager,
     PAGE_SIZES: PAGE_SIZES,
     icons: SHARED_ICONS,
     typeLabel: typeLabel,
     statusLabel: function (status) { return t('taskStatus.' + (status || 'queued')); },
+    statusPill: statusPill,
+    progressOf: progressOf,
+    shortId: shortId,
+    shortTarget: shortTarget,
+    cancelTask: cancelTask,
+    retryTask: retryTask,
     openTaskDetail: openTaskDetail,
     showTasks: showTasks,
     login: login,
     refreshToken: tryRefresh,
     logout: logout,
-    classify: classify,
     parseTargets: parseTargets,
     taskTarget: taskTarget,
     debounce: function (fn, wait) {

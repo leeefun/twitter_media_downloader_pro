@@ -52,7 +52,6 @@
         stateAccessible: '可访问',
         stateInaccessible: '不可访问',
         detailAction: '详情',
-        detailTitle: '记录详情',
         detailDesc: '{type} · ID {id}',
         groupIdentity: '标识',
         groupState: '状态',
@@ -65,7 +64,6 @@
         relatedNames: '改名历史',
         relatedListEntities: '列表媒体',
         relatedMembers: '列表成员',
-        relatedUserEntity: '用户媒体记录',
         relatedMemberUser: '用户 {id}',
         relatedParentList: '所属列表实体',
         relatedEmpty: '没有关联记录',
@@ -109,8 +107,7 @@
         filterSummary: '筛选：{text}',
         filterCount: '命中 {n} 条',
         editStale: '记录已更新，表单已同步最新值',
-        detailStale: '记录已更新',
-        jump: '跳至'
+        detailStale: '记录已更新'
       }
     },
     'en': {
@@ -157,7 +154,6 @@
         stateAccessible: 'Accessible',
         stateInaccessible: 'Unreachable',
         detailAction: 'Details',
-        detailTitle: 'Record details',
         detailDesc: '{type} · ID {id}',
         groupIdentity: 'Identity',
         groupState: 'State',
@@ -170,7 +166,6 @@
         relatedNames: 'Rename history',
         relatedListEntities: 'List media',
         relatedMembers: 'List members',
-        relatedUserEntity: 'User media record',
         relatedMemberUser: 'User {id}',
         relatedParentList: 'Parent list entity',
         relatedEmpty: 'No related records',
@@ -214,8 +209,7 @@
         filterSummary: 'Filtered: {text}',
         filterCount: '{n} matches',
         editStale: 'The record changed; the form shows the latest values',
-        detailStale: 'Record updated',
-        jump: 'Go to'
+        detailStale: 'Record updated'
       }
     }
   });
@@ -239,7 +233,7 @@
 .data-table th[data-sortable]{cursor:pointer}
 .data-table .data-th-actions{text-align:right}
 .data-ell{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.data-id{display:inline-flex;align-items:center;gap:4px;margin:-2px -6px;padding:2px 6px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-soft);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;font-variant-numeric:tabular-nums;cursor:pointer}
+.data-id{display:inline-flex;align-items:center;gap:4px;margin:-2px -6px;padding:2px 6px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--text-soft);font-family:var(--font-mono);font-size:12.5px;font-variant-numeric:tabular-nums;cursor:pointer}
 .data-id:hover{background:var(--surface-3);color:var(--accent)}
 .data-id svg{width:12px;height:12px;opacity:0;transition:opacity .12s ease}
 .data-id:hover svg,.data-id:focus-visible svg{opacity:.75}
@@ -307,7 +301,7 @@
   .data-kv .kv__row{flex-direction:column;gap:3px}
   .data-kv .kv__val,.data-kv .data-kv-wrap{justify-content:flex-start;text-align:left}
   .data-actions-sticky{margin-top:14px;padding:10px 0}
-  .modal__actions{flex-wrap:wrap}
+  #view-data .modal__actions{flex-wrap:wrap}
 }
 .data-ctx{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;padding:8px 10px;border:1px solid color-mix(in srgb,var(--accent) 32%,var(--border));border-radius:var(--radius-sm);background:var(--accent-soft);color:var(--text-soft);font-size:12.5px}
 .data-ctx__text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
@@ -473,7 +467,7 @@
     { tab: 'previousNames', key: 'user_previous_names' }
   ];
 
-  var PAGE_SIZES = [20, 50, 100, 200];
+  var PAGE_SIZES = T.PAGE_SIZES;
 
   /* ---------------- 工具 ---------------- */
 
@@ -503,11 +497,6 @@
     if (kind === 'datetime') return sameDateTime(oldValue, next);
     return String(oldValue === undefined || oldValue === null ? '' : oldValue) ===
       String(next === undefined || next === null ? '' : next);
-  }
-
-  function fmtNum(value) {
-    var n = Number(value);
-    return isNaN(n) ? '—' : String(n);
   }
 
   function copyIcon() { return ICONS.copy; }
@@ -574,17 +563,15 @@
     return row.name || row.screen_name || row.current_screen_name || ('#' + String(row.id));
   }
 
-  function rowTitle(row) {
-    var label = rowLabel(row);
-    var id = row && row.id !== undefined ? String(row.id) : '';
-    return id && label !== ('#' + id) ? label + ' (#' + id + ')' : label;
-  }
-
   /* ---------------- 视图状态 ---------------- */
 
   var host = null;
   var detailSeq = 0;
   var editSeq = 0;
+  var unbindPager = null;
+  var detailDialog = null;
+  var editDialog = null;
+  var deleteDialog = null;
   var st = {
     tab: 'users',
     stats: null,
@@ -1369,7 +1356,6 @@
     }
 
     if (d.tab === 'lists') {
-      var listId = d.row.lst_id;
       T.api.get('/api/v1/db/lists/' + encodeURIComponent(id) + '/entities', { page: 1, pageSize: 5 }).then(function (res) {
         var rows = unwrap(res);
         paint(relatedSection(t('relatedListEntities'), rows, totalOf(res), function (row) {
@@ -1465,10 +1451,8 @@
     var seq = detailSeq;
     renderDetail();
     var dialog = host.querySelector('[data-role="detail-modal"]');
-    if (dialog && !dialog.open) {
-      dialog.showModal();
-      dialog.focus();
-    }
+    if (detailDialog) detailDialog.open();
+    if (dialog) dialog.focus();
     T.api.get(TABS[tab].api + '/' + encodeURIComponent(id)).then(function (res) {
       if (seq !== detailSeq || !st.detail || st.detail.id !== String(id)) return;
       var fresh = res && res.data;
@@ -1481,18 +1465,14 @@
     }).catch(function (err) {
       if (seq !== detailSeq) return;
       if (err && err.status === 401) { closeDetail(); return; }
-      T.toast('error', (err && err.message) || T.t('common.fetchFailed'));
+      T.errToast(err, T.t('common.fetchFailed'));
     });
   }
 
   function closeDetail() {
+    if (detailDialog) { detailDialog.forceClose(); return; }
     st.detail = null;
     detailSeq += 1;
-    if (!host) return;
-    var dialog = host.querySelector('[data-role="detail-modal"]');
-    if (dialog && dialog.open) {
-      try { dialog.close(); } catch (e) { /* ignore */ }
-    }
   }
 
   /* ---------------- 编辑弹窗 ---------------- */
@@ -1649,7 +1629,7 @@
     showEditError('');
     var save = form.querySelector('button[type="submit"]');
     if (save) save.disabled = true;
-    if (!dialog.open) dialog.showModal();
+    if (editDialog) editDialog.open();
 
     T.api.get(def.api + '/' + encodeURIComponent(id)).then(function (res) {
       if (seq !== editSeq || !st.editing || st.editing.id !== String(id)) return;
@@ -1668,9 +1648,9 @@
       if (first) first.focus();
     }).catch(function (err) {
       if (seq !== editSeq) return;
-      if (err && err.status === 401) { closeEdit(); return; }
-      closeEdit();
-      T.toast('error', (err && err.message) || T.t('common.fetchFailed'));
+      if (err && err.status === 401) { closeEdit(true); return; }
+      closeEdit(true);
+      T.errToast(err, T.t('common.fetchFailed'));
       loadTab(tab);
     });
   }
@@ -1692,14 +1672,13 @@
   }
 
   function closeEdit(force) {
+    if (editDialog) {
+      if (force) { editDialog.forceClose(); return true; }
+      return editDialog.close();
+    }
     if (!force && editDirty() && !T.confirm(t('discardEdit'))) return false;
     editSeq += 1;
     st.editing = null;
-    if (!host) return true;
-    var dialog = host.querySelector('[data-role="edit-modal"]');
-    if (dialog && dialog.open) {
-      try { dialog.close(); } catch (e) { /* ignore */ }
-    }
     return true;
   }
 
@@ -1741,7 +1720,7 @@
     });
 
     if (problems.length) {
-      showEditError(problems.join('；'));
+      showEditError(problems.join(T.state && T.state.lang === 'en' ? '; ' : '；'));
       return;
     }
     if (!Object.keys(changes).length) {
@@ -1751,7 +1730,7 @@
     }
 
     var saveBtn = form.querySelector('button[type="submit"]');
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('btn--busy'); }
+    T.setBusy(saveBtn, true);
     showEditError('');
 
     T.api.patch(def.api + '/' + encodeURIComponent(editing.id), changes).then(function () {
@@ -1765,7 +1744,7 @@
       markServerField(form, def, message);
       T.toast('error', message);
     }).then(function () {
-      if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('btn--busy'); }
+      T.setBusy(saveBtn, false);
     });
   }
 
@@ -1798,19 +1777,13 @@
     dialog.querySelector('[data-role="delete-hint"]').textContent = t('deleteHint');
     var btn = dialog.querySelector('[data-act="delete-confirm"]');
     if (btn) btn.disabled = false;
-    if (!dialog.open) {
-      dialog.showModal();
-      dialog.focus();
-    }
+    if (deleteDialog) deleteDialog.open();
+    dialog.focus();
   }
 
   function closeDelete() {
+    if (deleteDialog) { deleteDialog.forceClose(); return; }
     st.deleting = null;
-    if (!host) return;
-    var dialog = host.querySelector('[data-role="delete-modal"]');
-    if (dialog && dialog.open) {
-      try { dialog.close(); } catch (e) { /* ignore */ }
-    }
   }
 
   function confirmDelete() {
@@ -1820,7 +1793,7 @@
     var dialog = host.querySelector('[data-role="delete-modal"]');
     if (!dialog) return;
     var btn = dialog.querySelector('[data-act="delete-confirm"]');
-    if (btn) { btn.disabled = true; btn.classList.add('btn--busy'); }
+    T.setBusy(btn, true);
 
     T.api.del(def.api + '/' + encodeURIComponent(deleting.id)).then(function () {
       T.toast('success', T.t('common.deleted'));
@@ -1828,10 +1801,9 @@
       loadTab(deleting.tab);
       loadStats();
     }).catch(function (err) {
-      if (err && err.status === 401) return;
-      T.toast('error', (err && err.message) || T.t('common.failed'));
+      T.errToast(err);
     }).then(function () {
-      if (btn) { btn.disabled = false; btn.classList.remove('btn--busy'); }
+      T.setBusy(btn, false);
     });
   }
 
@@ -1866,7 +1838,7 @@
   }
 
   function onClick(event) {
-    var tabBtn = event.target.closest('[data-tab]');
+    var tabBtn = event.target.closest('[data-tab]:not([data-act])');
     if (tabBtn && tabBtn.getAttribute('data-tab')) { switchTab(tabBtn.getAttribute('data-tab')); return; }
 
     var statBtn = event.target.closest('[data-stat-tab]');
@@ -1882,9 +1854,6 @@
     switch (name) {
       case 'refresh': loadStats(); loadTab(st.tab); break;
       case 'retry-tab': loadTab(st.tab); break;
-      case 'prev': changePage(-1); break;
-      case 'next': changePage(1); break;
-      case 'page': goPage(act.getAttribute('data-page')); break;
       case 'detail': openDetail(st.tab, id); break;
       case 'edit': openEdit(st.tab, id); break;
       case 'del': askDelete(st.tab, id); break;
@@ -1933,8 +1902,6 @@
       loadTab(st.tab);
       return;
     }
-    var jump = event.target.closest('[data-role="page-jump"]');
-    if (jump) { goPage(jump.value); return; }
     var el = event.target.closest('[data-filter]');
     if (el) {
       var state = tabState(st.tab);
@@ -1953,12 +1920,6 @@
       fs.filters[filterEl.getAttribute('data-filter')] = filterEl.value;
       fs.page = 1;
       loadTab(st.tab);
-      return;
-    }
-    var jump = event.target && event.target.closest ? event.target.closest('[data-role="page-jump"]') : null;
-    if (jump && event.key === 'Enter') {
-      event.preventDefault();
-      goPage(jump.value);
       return;
     }
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -1982,30 +1943,24 @@
     host.addEventListener('change', onChange);
     host.addEventListener('keydown', onKeydown);
     host.addEventListener('submit', onSubmit);
-    var detail = host.querySelector('[data-role="detail-modal"]');
-    if (detail) {
-      detail.addEventListener('close', function () { st.detail = null; detailSeq += 1; });
-    }
-    var edit = host.querySelector('[data-role="edit-modal"]');
-    if (edit) {
-      edit.addEventListener('cancel', function (event) {
-        if (!closeEdit()) event.preventDefault();
-      });
-      edit.addEventListener('close', function () { editSeq += 1; st.editing = null; });
-    }
-    var del = host.querySelector('[data-role="delete-modal"]');
-    if (del) {
-      del.addEventListener('close', function () { st.deleting = null; });
-    }
-    // 点遮罩关闭：三个弹窗同一套行为，编辑弹窗先过未保存守卫。
-    ['detail-modal', 'edit-modal', 'delete-modal'].forEach(function (role) {
-      var dialog = host.querySelector('[data-role="' + role + '"]');
-      if (!dialog) return;
-      dialog.addEventListener('click', function (event) {
-        if (event.target !== dialog) return;
-        if (role === 'edit-modal') { closeEdit(); return; }
-        try { dialog.close(); } catch (e) { /* ignore */ }
-      });
+    unbindPager = T.bindPager(host.querySelector('[data-role="pager"]'), {
+      onPrev: function () { changePage(-1); },
+      onNext: function () { changePage(1); },
+      onPage: function (page) { goPage(page); },
+      onJump: function (value) { goPage(value); }
+    });
+    detailDialog = T.bindDialog(host.querySelector('[data-role="detail-modal"]'), {
+      onClose: function () { st.detail = null; detailSeq += 1; }
+    });
+    editDialog = T.bindDialog(host.querySelector('[data-role="edit-modal"]'), {
+      canClose: function (source) {
+        if (source === 'force') return true;
+        return !editDirty() || T.confirm(t('discardEdit'));
+      },
+      onClose: function () { editSeq += 1; st.editing = null; }
+    });
+    deleteDialog = T.bindDialog(host.querySelector('[data-role="delete-modal"]'), {
+      onClose: function () { st.deleting = null; }
     });
   }
 
@@ -2016,16 +1971,23 @@
     host.removeEventListener('change', onChange);
     host.removeEventListener('keydown', onKeydown);
     host.removeEventListener('submit', onSubmit);
-    var roles = ['detail-modal', 'edit-modal', 'delete-modal'];
-    roles.forEach(function (role) {
-      var dialog = host.querySelector('[data-role="' + role + '"]');
-      if (dialog && dialog.open) {
-        try { dialog.close(); } catch (e) { /* ignore */ }
-      }
+    if (unbindPager) { unbindPager(); unbindPager = null; }
+    [detailDialog, editDialog, deleteDialog].forEach(function (ctrl) {
+      if (ctrl) { ctrl.forceClose(); ctrl.destroy(); }
     });
+    detailDialog = null;
+    editDialog = null;
+    deleteDialog = null;
   }
 
   /* ---------------- 挂载 ---------------- */
+
+  function abortInFlight() {
+    Object.keys(st.tabs || {}).forEach(function (k) {
+      var ts = st.tabs[k];
+      if (ts && ts.abort) { try { ts.abort.abort(); } catch (e) { /* ignore */ } ts.abort = null; }
+    });
+  }
 
   function refresh() {
     if (!host) return Promise.resolve();
@@ -2033,11 +1995,9 @@
   }
 
   function onHashChange() {
-    if (!host || !host.getAttribute) return;
+    if (!host || host.hidden) return;
     var id = tabFromHash();
     if (!id || id === st.tab) return;
-    var section = document.getElementById('view-data');
-    if (section && section.hidden) return;
     switchTab(id, null, { fromHash: true });
   }
 
@@ -2065,6 +2025,18 @@
       window.addEventListener('hashchange', onHashChange);
       return {
         refresh: refresh,
+        onHide: function () {
+          window.removeEventListener('hashchange', onHashChange);
+          abortInFlight();
+          if (detailDialog) detailDialog.forceClose();
+          if (editDialog) editDialog.forceClose();
+          if (deleteDialog) deleteDialog.forceClose();
+        },
+        onShow: function () {
+          window.addEventListener('hashchange', onHashChange);
+          var id = tabFromHash();
+          if (id && id !== st.tab) switchTab(id, null, { fromHash: true });
+        },
         canLeave: function () {
           if (!editDirty()) return true;
           if (!T.confirm(t('discardEdit'))) return false;
@@ -2073,6 +2045,7 @@
         },
         destroy: function () {
           window.removeEventListener('hashchange', onHashChange);
+          abortInFlight();
           unbind();
           host = null;
           st.detail = null;

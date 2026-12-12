@@ -13,7 +13,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/jmoiron/sqlx"
 	log "github.com/sirupsen/logrus"
 	"github.com/unkmonster/tmd/internal/database"
@@ -21,7 +20,6 @@ import (
 	"github.com/unkmonster/tmd/internal/entity"
 	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/naming"
-	"github.com/unkmonster/tmd/internal/twitter"
 	"github.com/unkmonster/tmd/internal/utils"
 )
 
@@ -67,7 +65,6 @@ func ensureProfileDirs(userDir string) (string, error) {
 type ProfileDownloader struct {
 	config     *Config
 	storage    *FileStorageManager
-	client     *resty.Client
 	db         *sqlx.DB
 	downloader downloader.Downloader
 	fileWriter downloader.FileWriter
@@ -96,27 +93,11 @@ func validateAndDefaultConfig(config *Config, storage *FileStorageManager, dwn d
 	return config
 }
 
-// getClient 获取可用的HTTP客户端
-func getClient(clients []*resty.Client) *resty.Client {
-	// 优先选择没有错误的客户端
-	for _, client := range clients {
-		if client != nil && twitter.GetClientError(client) == nil {
-			return client
-		}
-	}
-	// 如果没有可用客户端，返回第一个（如果有）
-	if len(clients) > 0 {
-		return clients[0]
-	}
-	return nil
-}
-
-func NewProfileDownloaderWithDB(config *Config, storage *FileStorageManager, clients []*resty.Client, db *sqlx.DB, dwn downloader.Downloader, fw downloader.FileWriter) *ProfileDownloader {
+func NewProfileDownloaderWithDB(config *Config, storage *FileStorageManager, db *sqlx.DB, dwn downloader.Downloader, fw downloader.FileWriter) *ProfileDownloader {
 	config = validateAndDefaultConfig(config, storage, dwn, fw)
 	return &ProfileDownloader{
 		config:     config,
 		storage:    storage,
-		client:     getClient(clients),
 		db:         db,
 		downloader: dwn,
 		fileWriter: fw,
@@ -191,41 +172,41 @@ func (pd *ProfileDownloader) Download(ctx context.Context, req DownloadRequest) 
 
 	userTitle := resolveUserTitle(req, pd.config.MaxFileNameLen)
 
-	var userDir string
+	var profileDir string
 	var err error
 
 	if pd.db != nil && profile.ID != 0 {
-		userDir, err = pd.syncUserDirectory(profile, userTitle, req.ScreenName)
+		profileDir, err = pd.syncUserDirectory(profile, userTitle, req.ScreenName)
 		if err != nil {
 			result.Error = fmt.Errorf("failed to sync directory: %w", err)
 			return result, result.Error
 		}
 	} else {
-		userDir, err = pd.storage.EnsureDirectory(userTitle)
+		profileDir, err = pd.storage.EnsureDirectory(userTitle)
 		if err != nil {
 			result.Error = fmt.Errorf("failed to create directory: %w", err)
 			return result, result.Error
 		}
 	}
 
-	log.Debugf("[profile] Directory ready screen_name=%s path=%q", req.ScreenName, logging.Path(userDir))
+	log.Debugf("[profile] Directory ready screen_name=%s path=%q", req.ScreenName, logging.Path(profileDir))
 
 	fetchedAt := time.Now()
 
 	if profile.AvatarURL != "" {
-		avatarResult := pd.downloadAvatar(ctx, userTitle, req.ScreenName, profile.AvatarURL, fetchedAt)
+		avatarResult := pd.downloadAvatar(ctx, profileDir, req.ScreenName, profile.AvatarURL, fetchedAt)
 		result.Files = append(result.Files, avatarResult)
 	}
 
 	if profile.BannerURL != "" {
-		bannerResult := pd.downloadFile(ctx, userTitle, req.ScreenName, FileTypeBanner, profile.BannerURL, ".jpg", fetchedAt, "banner")
+		bannerResult := pd.downloadFile(ctx, profileDir, req.ScreenName, FileTypeBanner, profile.BannerURL, ".jpg", fetchedAt, "banner")
 		result.Files = append(result.Files, bannerResult)
 	}
 
-	descResult := pd.saveContent(userTitle, FileTypeDescription, []byte(profile.Description), fetchedAt)
+	descResult := pd.saveContent(profileDir, FileTypeDescription, []byte(profile.Description), fetchedAt)
 	result.Files = append(result.Files, descResult)
 
-	profileResult := pd.saveProfileJSON(userTitle, req.ScreenName, profile, fetchedAt)
+	profileResult := pd.saveProfileJSON(profileDir, req.ScreenName, profile, fetchedAt)
 	result.Files = append(result.Files, profileResult)
 
 	result.Success = true
@@ -250,7 +231,15 @@ func resolveUserTitle(req DownloadRequest, maxLen int) string {
 }
 
 func (pd *ProfileDownloader) syncUserDirectory(profile *ProfileInfo, userTitle, screenName string) (string, error) {
-	if err := database.SyncUser(pd.db, profile.ID, profile.Name, screenName, profile.Protected, 0, true); err != nil {
+	friendsCount := 0
+	if existing, err := database.GetUserById(pd.db, profile.ID); err != nil {
+		log.Errorf("[profile] User lookup failed screen_name=%s uid=%d error=%q", screenName, profile.ID, err.Error())
+		return "", err
+	} else if existing != nil {
+		friendsCount = existing.FriendsCount
+	}
+
+	if err := database.SyncUser(pd.db, profile.ID, profile.Name, screenName, profile.Protected, friendsCount, true); err != nil {
 		log.Errorf("[profile] User sync failed screen_name=%s uid=%d error=%q", screenName, profile.ID, err.Error())
 		return "", err
 	}
@@ -326,6 +315,18 @@ func (pd *ProfileDownloader) DownloadMultiple(ctx context.Context, requests []Do
 	return results
 }
 
+func drainRemainingRequests(reqChan <-chan indexedRequest, mu *sync.Mutex, results []*DownloadResult, err error) {
+	for ir := range reqChan {
+		mu.Lock()
+		results[ir.index] = &DownloadResult{
+			ScreenName: ir.request.ScreenName,
+			Success:    false,
+			Error:      err,
+		}
+		mu.Unlock()
+	}
+}
+
 func (pd *ProfileDownloader) profileDownloader(
 	ctx context.Context,
 	cancel context.CancelCauseFunc,
@@ -343,17 +344,7 @@ func (pd *ProfileDownloader) profileDownloader(
 		if p := recover(); p != nil {
 			log.Errorf("[profile] Worker panic error=%q", fmt.Sprint(p))
 			cancel(fmt.Errorf("panic: %v", p))
-
-			// 把 channel 中剩余的任务标记为失败
-			for ir := range reqChan {
-				mu.Lock()
-				results[ir.index] = &DownloadResult{
-					ScreenName: ir.request.ScreenName,
-					Success:    false,
-					Error:      fmt.Errorf("download cancelled due to panic"),
-				}
-				mu.Unlock()
-			}
+			drainRemainingRequests(reqChan, mu, results, fmt.Errorf("download cancelled due to panic"))
 		}
 	}()
 
@@ -369,16 +360,7 @@ func (pd *ProfileDownloader) profileDownloader(
 
 				if errors.Is(err, syscall.ENOSPC) {
 					cancel(err)
-					// 把 channel 中剩余的任务标记为失败
-					for remainingIr := range reqChan {
-						mu.Lock()
-						results[remainingIr.index] = &DownloadResult{
-							ScreenName: remainingIr.request.ScreenName,
-							Success:    false,
-							Error:      fmt.Errorf("download cancelled: disk full"),
-						}
-						mu.Unlock()
-					}
+					drainRemainingRequests(reqChan, mu, results, fmt.Errorf("download cancelled: disk full"))
 					return
 				}
 			}
@@ -389,26 +371,13 @@ func (pd *ProfileDownloader) profileDownloader(
 			pd.reportProgress(total, ir.request.ScreenName, result, progressMu, completedCount, failedCount)
 
 		case <-ctx.Done():
-			// 把 channel 中剩余的任务标记为失败
-			for ir := range reqChan {
-				mu.Lock()
-				results[ir.index] = &DownloadResult{
-					ScreenName: ir.request.ScreenName,
-					Success:    false,
-					Error:      ctx.Err(),
-				}
-				mu.Unlock()
-			}
+			drainRemainingRequests(reqChan, mu, results, ctx.Err())
 			return
 		}
 	}
 }
 
 func (pd *ProfileDownloader) reportProgress(total int, current string, result *DownloadResult, progressMu *sync.Mutex, completedCount *int, failedCount *int) {
-	if pd.progress == nil {
-		return
-	}
-
 	progressMu.Lock()
 	*completedCount = *completedCount + 1
 	if result == nil || result.Error != nil || !result.Success {
@@ -422,17 +391,34 @@ func (pd *ProfileDownloader) reportProgress(total int, current string, result *D
 	}
 	progressMu.Unlock()
 
-	pd.progress(progress)
+	if pd.progress != nil {
+		pd.progress(progress)
+	}
 }
 
-func (pd *ProfileDownloader) downloadAvatar(ctx context.Context, userTitle, screenName, url string, fetchedAt time.Time) FileResult {
+func profileAssetPath(profileDir string, fileType FileType, ext string) string {
+	switch fileType {
+	case FileTypeAvatar:
+		return filepath.Join(profileDir, "avatar"+ext)
+	case FileTypeBanner:
+		return filepath.Join(profileDir, "banner"+ext)
+	case FileTypeDescription:
+		return filepath.Join(profileDir, "description.txt")
+	case FileTypeProfile:
+		return filepath.Join(profileDir, "profile.json")
+	default:
+		return filepath.Join(profileDir, string(fileType))
+	}
+}
+
+func (pd *ProfileDownloader) downloadAvatar(ctx context.Context, profileDir, screenName, url string, fetchedAt time.Time) FileResult {
 	ext := imageExtFromURL(url)
-	return pd.downloadFile(ctx, userTitle, screenName, FileTypeAvatar,
+	return pd.downloadFile(ctx, profileDir, screenName, FileTypeAvatar,
 		GetHighResAvatarURL(url, pd.config.AvatarQuality), ext, fetchedAt, "avatar")
 }
 
-func (pd *ProfileDownloader) downloadFile(ctx context.Context, userTitle, screenName string, fileType FileType, url, defaultExt string, fetchedAt time.Time, label string) FileResult {
-	filePath := pd.storage.GetFilePathWithExt(userTitle, fileType, defaultExt)
+func (pd *ProfileDownloader) downloadFile(ctx context.Context, profileDir, screenName string, fileType FileType, url, defaultExt string, fetchedAt time.Time, label string) FileResult {
+	filePath := profileAssetPath(profileDir, fileType, defaultExt)
 	downloadCtx := ctx
 	if downloadCtx == nil {
 		downloadCtx = context.Background()
@@ -470,18 +456,18 @@ func (pd *ProfileDownloader) downloadFile(ctx context.Context, userTitle, screen
 	}
 }
 
-func (pd *ProfileDownloader) saveProfileJSON(userTitle, screenName string, profile *ProfileInfo, fetchedAt time.Time) FileResult {
+func (pd *ProfileDownloader) saveProfileJSON(profileDir, screenName string, profile *ProfileInfo, fetchedAt time.Time) FileResult {
 	data, err := ProfileToJSON(profile)
 	if err != nil {
 		log.Errorf("[profile] JSON serialize failed screen_name=%s error=%q", screenName, err.Error())
-		filePath := pd.storage.GetFilePath(userTitle, FileTypeProfile)
+		filePath := profileAssetPath(profileDir, FileTypeProfile, "")
 		return FileResult{FileType: FileTypeProfile, FilePath: filePath, Status: StatusFailed, Error: err}
 	}
-	return pd.saveContent(userTitle, FileTypeProfile, data, fetchedAt)
+	return pd.saveContent(profileDir, FileTypeProfile, data, fetchedAt)
 }
 
-func (pd *ProfileDownloader) saveContent(userTitle string, fileType FileType, data []byte, fetchedAt time.Time) FileResult {
-	filePath := pd.storage.GetFilePath(userTitle, fileType)
+func (pd *ProfileDownloader) saveContent(profileDir string, fileType FileType, data []byte, fetchedAt time.Time) FileResult {
+	filePath := profileAssetPath(profileDir, fileType, "")
 
 	writeReq := downloader.WriteRequest{
 		Path: filePath,

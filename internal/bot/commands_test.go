@@ -71,6 +71,18 @@ func TestParseDownloadCommand(t *testing.T) {
 		assert.Equal(t, "user", req.Target)
 	})
 
+	t.Run("strips leading @ on screen name", func(t *testing.T) {
+		req, err := ParseDownloadCommand("@elonmusk")
+		require.NoError(t, err)
+		assert.Equal(t, KindUser, req.Kind)
+		assert.Equal(t, "elonmusk", req.Target)
+	})
+
+	t.Run("invalid screen name", func(t *testing.T) {
+		_, err := ParseDownloadCommand("bad-name!")
+		require.ErrorIs(t, err, ErrInvalidScreenName)
+	})
+
 	t.Run("invalid list id", func(t *testing.T) {
 		_, err := ParseDownloadCommand("list abc")
 		require.ErrorIs(t, err, ErrInvalidListID)

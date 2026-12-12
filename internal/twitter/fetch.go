@@ -12,6 +12,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	log "github.com/sirupsen/logrus"
 	"github.com/tidwall/gjson"
+	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/utils"
 )
 
@@ -129,14 +130,14 @@ func doSingleClientGet(ctx context.Context, client *resty.Client, rawURL string)
 		rlWait := rateLimitWaitDuration(client, endpointPath)
 		if cooldownRem > 0 || rlWait > 0 {
 			log.Warnf("[twitter] Request retry scheduled endpoint=%s account=%s attempt=%d wait=%s error=%q",
-				endpointForLog(rawURL), clientNameForLog(client), attempt, max(cooldownRem, rlWait).Round(time.Millisecond), errorForLog(err))
+				endpointForLog(rawURL), ClientNameForLog(client), attempt, max(cooldownRem, rlWait).Round(time.Millisecond), logging.RedactError(err))
 			continue
 		}
 
 		if errors.Is(err, ErrWouldBlock) || utils.IsStatusCode(err, http.StatusTooManyRequests) {
 			wait := min(backoff, time.Second)
 			log.Warnf("[twitter] Request retry scheduled endpoint=%s account=%s attempt=%d wait=%s error=%q",
-				endpointForLog(rawURL), clientNameForLog(client), attempt, wait.Round(time.Millisecond), errorForLog(err))
+				endpointForLog(rawURL), ClientNameForLog(client), attempt, wait.Round(time.Millisecond), logging.RedactError(err))
 			if sleepErr := sleepContext(ctx, wait); sleepErr != nil {
 				return nil, sleepErr
 			}
@@ -145,7 +146,7 @@ func doSingleClientGet(ctx context.Context, client *resty.Client, rawURL string)
 		}
 
 		log.Warnf("[twitter] Request retry scheduled endpoint=%s account=%s attempt=%d backoff=%s error=%q",
-			endpointForLog(rawURL), clientNameForLog(client), attempt, backoff.Round(time.Millisecond), errorForLog(err))
+			endpointForLog(rawURL), ClientNameForLog(client), attempt, backoff.Round(time.Millisecond), logging.RedactError(err))
 		if sleepErr := sleepContext(ctx, backoff); sleepErr != nil {
 			return nil, sleepErr
 		}
@@ -199,7 +200,7 @@ func doMFQGet(ctx context.Context, master *resty.Client, additional []*resty.Cli
 				*stickyClient = nil
 			}
 			log.Warnf("[twitter] Request failover endpoint=%s account=%s attempt=%d error=%q",
-				endpointForLog(rawURL), clientNameForLog(cli), attempt, errorForLog(err))
+				endpointForLog(rawURL), ClientNameForLog(cli), attempt, logging.RedactError(err))
 
 			isRateLimitErr := utils.IsStatusCode(err, http.StatusTooManyRequests) || isExceedPostLimitError(err)
 			if isRateLimitErr && !clientInCooldown(cli) {
@@ -213,7 +214,7 @@ func doMFQGet(ctx context.Context, master *resty.Client, additional []*resty.Cli
 				*stickyClient = nil
 			}
 			log.Warnf("[twitter] Request retry scheduled endpoint=%s account=%s attempt=%d backoff=%s error=%q",
-				endpointForLog(rawURL), clientNameForLog(cli), attempt, backoff.Round(time.Millisecond), errorForLog(err))
+				endpointForLog(rawURL), ClientNameForLog(cli), attempt, backoff.Round(time.Millisecond), logging.RedactError(err))
 			if sleepErr := sleepContext(ctx, backoff); sleepErr != nil {
 				return nil, sleepErr
 			}

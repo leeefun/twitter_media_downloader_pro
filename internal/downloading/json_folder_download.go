@@ -9,10 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	log "github.com/sirupsen/logrus"
 	"github.com/unkmonster/tmd/internal/downloader"
 	"github.com/unkmonster/tmd/internal/logging"
@@ -266,98 +264,42 @@ func collectJsonFiles(folderPath string) ([]string, error) {
 }
 
 // DownloadFromLoongTweetFolder 从 TMD 生成的 .loongtweet 文件夹下载推文媒体。
-// 并发处理多个文件夹路径，skipLoongTweet=true 表示复用已有 .loongtweet JSON/TXT，不重复写入推文元数据文件。
-// usersDir 应该是 pathHelper.Users（即 Root/users）
-func DownloadFromLoongTweetFolder(ctx context.Context, client *resty.Client, usersDir string, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, folderPaths ...string) ([]LoongTweetResult, map[string][]JsonPackagedTweet) {
-	results := make([]LoongTweetResult, 0, len(folderPaths))
-	failedBySource := make(map[string][]JsonPackagedTweet)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
+// skipLoongTweet=true 表示复用已有 .loongtweet JSON/TXT，不重复写入推文元数据文件。
+func DownloadFromLoongTweetFolder(ctx context.Context, usersDir string, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, folderPaths ...string) ([]LoongTweetResult, map[string][]JsonPackagedTweet) {
+	return runJsonSourceBatch(ctx, dwn, fileWriter, opts, true, folderPaths, func(fp string, download func([]PackagedTweet) []PackagedTweet) (LoongTweetResult, []JsonPackagedTweet) {
+		start := time.Now()
+		result := LoongTweetResult{Path: fp}
 
-	// 限制并发处理的文件夹数，避免大量文件夹同时启动 goroutine + 内部 BatchDownloadTweet 并发叠加
-	maxConcurrent := opts.normalizedMaxDownloadRoutine()
-	if maxConcurrent < 1 {
-		maxConcurrent = 1
-	}
-	sem := make(chan struct{}, maxConcurrent)
-
-	for _, folderPath := range folderPaths {
-		wg.Add(1)
-		select {
-		case sem <- struct{}{}:
-		case <-ctx.Done():
-			wg.Done()
-			continue
-		}
-		go func(fp string) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			start := time.Now()
-			result := LoongTweetResult{Path: fp}
-
-			allTweets, _, err := parseLoongTweetFiles(fp)
-			if err != nil {
-				result.Error = err.Error()
-				result.Duration = time.Since(start)
-				mu.Lock()
-				results = append(results, result)
-				mu.Unlock()
-				return
-			}
-
-			// 构建 PackagedTweet 列表，按用户分组保存
-			pts := make([]JsonPackagedTweet, 0, len(allTweets))
-			for _, tw := range allTweets {
-				userDir := usersDir
-				if tw.Creator != nil {
-					// 构建用户目录：usersDir/{ sanitizedUserName }/
-					userDir = filepath.Join(usersDir, naming.UserDirTitle(tw.Creator.Name, tw.Creator.ScreenName, opts.normalizedMaxFileNameLen()))
-					if err := os.MkdirAll(userDir, 0755); err != nil {
-						log.Warnf("[jsonfolder] User directory failed path=%q error=%q", logging.Path(userDir), err.Error())
-					}
-				}
-				pts = append(pts, JsonPackagedTweet{Tweet: tw, Dir: userDir})
-			}
-
-			result.TweetCount = len(pts)
-
-			// 转换为 PackagedTweet 接口类型
-			packged := make([]PackagedTweet, len(pts))
-			for i, pt := range pts {
-				packged[i] = pt
-			}
-
-			// 使用 BatchDownloadTweet 统一处理下载
-			// skipLoongTweet=true：不保存 txt/json（这些文件已存在）
-			failedTweets := BatchDownloadTweet(ctx, client, true, dwn, fileWriter, opts, nil, packged...)
-
-			result.Success = len(failedTweets) == 0
+		allTweets, _, err := parseLoongTweetFiles(fp)
+		if err != nil {
+			result.Error = err.Error()
 			result.Duration = time.Since(start)
+			return result, nil
+		}
 
-			if len(failedTweets) > 0 {
-				mu.Lock()
-				for _, ft := range failedTweets {
-					if jpt, ok := ft.(JsonPackagedTweet); ok && jpt.Tweet != nil {
-						failedBySource[fp] = append(failedBySource[fp], jpt)
-					}
+		pts := make([]PackagedTweet, 0, len(allTweets))
+		for _, tw := range allTweets {
+			userDir := usersDir
+			if tw.Creator != nil {
+				userDir = filepath.Join(usersDir, naming.UserDirTitle(tw.Creator.Name, tw.Creator.ScreenName, opts.normalizedMaxFileNameLen()))
+				if err := os.MkdirAll(userDir, 0755); err != nil {
+					log.Warnf("[jsonfolder] User directory failed path=%q error=%q", logging.Path(userDir), err.Error())
 				}
-				mu.Unlock()
 			}
+			pts = append(pts, JsonPackagedTweet{Tweet: tw, Dir: userDir})
+		}
 
-			// 输出文件夹级别的成功/失败统计
-			if result.Success {
-				log.Infof("[jsonfolder] Folder complete folder=%q tweets=%d dur=%s", filepath.Base(fp), result.TweetCount, result.Duration)
-			} else {
-				result.Error = fmt.Sprintf("%d/%d tweets failed", len(failedTweets), len(pts))
-				log.Warnf("[jsonfolder] Folder failed folder=%q tweets=%d failed_tweets=%d dur=%s error=%q", filepath.Base(fp), len(pts), len(failedTweets), result.Duration, result.Error)
-			}
+		result.TweetCount = len(pts)
+		failedTweets := download(pts)
+		result.Success = len(failedTweets) == 0
+		result.Duration = time.Since(start)
 
-			mu.Lock()
-			results = append(results, result)
-			mu.Unlock()
-		}(folderPath)
-	}
-
-	wg.Wait()
-	return results, failedBySource
+		if result.Success {
+			log.Infof("[jsonfolder] Folder complete folder=%q tweets=%d dur=%s", filepath.Base(fp), result.TweetCount, result.Duration)
+		} else {
+			result.Error = fmt.Sprintf("%d/%d tweets failed", len(failedTweets), len(pts))
+			log.Warnf("[jsonfolder] Folder failed folder=%q tweets=%d failed_tweets=%d dur=%s error=%q", filepath.Base(fp), len(pts), len(failedTweets), result.Duration, result.Error)
+		}
+		return result, collectFailedJsonTweets(failedTweets)
+	})
 }

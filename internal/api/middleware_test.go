@@ -745,6 +745,26 @@ func TestAuthMiddleware_ProtectedPaths_RequireAuth(t *testing.T) {
 	}
 }
 
+func TestAuthMiddleware_ThemePostRequiresAuth(t *testing.T) {
+	server, db := setupTestServer(t)
+	defer db.Close()
+	server.config.APIKey = "secret"
+
+	handler := server.authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/config/theme", nil)
+	getRR := httptest.NewRecorder()
+	handler.ServeHTTP(getRR, getReq)
+	assert.Equal(t, http.StatusOK, getRR.Code)
+
+	postReq := httptest.NewRequest(http.MethodPost, "/api/v1/config/theme", strings.NewReader(`{"theme":"download"}`))
+	postRR := httptest.NewRecorder()
+	handler.ServeHTTP(postRR, postReq)
+	assert.Equal(t, http.StatusUnauthorized, postRR.Code)
+}
+
 func TestAuthMiddleware_BuildHandlerIntegration(t *testing.T) {
 	// 集成测试：通过 buildHandler 验证完整的中间件链
 	server, db := setupTestServer(t)

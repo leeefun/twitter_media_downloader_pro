@@ -476,3 +476,22 @@ func TestWriteAdditionalCookies_CreatesNestedDir(t *testing.T) {
 	_, err = os.Stat(path)
 	assert.NoError(t, err)
 }
+
+func TestParseConfYAML_DoesNotCreateDirectories(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "should-not-exist")
+	conf, err := ParseConfYAML([]byte("root_path: " + filepath.ToSlash(target) + "\n"))
+	assert.NoError(t, err)
+	assert.Equal(t, target, conf.RootPath)
+
+	_, statErr := os.Stat(target)
+	assert.True(t, os.IsNotExist(statErr), "ParseConfYAML must not create root_path on disk")
+}
+
+func TestLoadBotConfigEmptyFileReturnsNil(t *testing.T) {
+	botConfPath := filepath.Join(t.TempDir(), "bot_config.yaml")
+	assert.NoError(t, os.WriteFile(botConfPath, []byte("# comment only\n"), 0600))
+
+	botConf, err := LoadBotConfig(botConfPath)
+	assert.NoError(t, err)
+	assert.Nil(t, botConf)
+}

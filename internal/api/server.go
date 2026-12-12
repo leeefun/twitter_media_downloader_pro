@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
-	"github.com/gookit/color"
 	"github.com/jmoiron/sqlx"
 	"github.com/rs/cors"
 	log "github.com/sirupsen/logrus"
@@ -53,6 +52,7 @@ type Server struct {
 	shutdownOnce      sync.Once
 	shutdownDone      chan struct{}
 	schedulesMu       sync.Mutex
+	cookiesMu         sync.Mutex
 	schedulerMu       sync.RWMutex
 	scheduler         *scheduler.Scheduler
 	eventBus          *EventBus
@@ -195,15 +195,6 @@ func shouldWarnUnsafeBind(bindAddress, apiKey string) bool {
 		return true
 	}
 }
-
-// TaskManager 返回任务管理器（用于 bot 集成）
-func (s *Server) TaskManager() *TaskManager { return s.taskManager }
-
-// EventBus 返回事件总线（用于 bot 集成）
-func (s *Server) EventBus() *EventBus { return s.eventBus }
-
-// LogHub 返回控制台日志 Hub（用于 bot 集成）
-func (s *Server) LogHub() *consolelog.Hub { return s.logHub }
 
 func (s *Server) buildHandler() http.Handler {
 	mux := http.NewServeMux()
@@ -406,10 +397,9 @@ func (s *Server) Start(port int) error {
 	if shouldWarnUnsafeBind(s.bindAddress, s.currentAPIKey()) {
 		log.Warnf("[server] Listening on a non-loopback address without an API key — any host on the local network can reach delete/shutdown endpoints. Set api_key or bind to 127.0.0.1.")
 	}
-	blue := color.FgLightBlue.Render
-	log.Infof("[server] Web UI at %s", blue("http://localhost"+addr+"/"))
+	log.Infof("[server] Web UI at http://localhost%s/", addr)
 	if lanIP := getPrimaryIP(); lanIP != "" {
-		log.Infof("[server] Web UI at %s", blue("http://"+lanIP+addr+"/"))
+		log.Infof("[server] Web UI at http://%s%s/", lanIP, addr)
 	}
 
 	if sched := s.getScheduler(); sched != nil {

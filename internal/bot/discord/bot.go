@@ -10,45 +10,42 @@ import (
 	"github.com/bwmarrin/discordgo"
 	log "github.com/sirupsen/logrus"
 
-	"github.com/unkmonster/tmd/internal/api"
 	"github.com/unkmonster/tmd/internal/bot"
 	"github.com/unkmonster/tmd/internal/config"
-	"github.com/unkmonster/tmd/internal/consolelog"
 )
 
 const defaultGatewayStartupTimeout = 15 * time.Second
 
-// Bot 是 Discord bot 实现
+// Bot 是 Discord bot 实现。
 type Bot struct {
-	config      *config.DiscordBotConfig
-	taskManager *api.TaskManager
-	eventBus    *api.EventBus
-	logHub      *consolelog.Hub
-	enqueueTask func(*api.Task) error
+	config *config.DiscordBotConfig
+	core   *bot.InteractiveCore
 
+	mu      sync.Mutex
 	session *discordgo.Session
-
-	tracker *bot.TaskTracker
-
-	stopCh   chan struct{}
-	wg       sync.WaitGroup
-	stopOnce sync.Once
 
 	gatewayStartupTimeout time.Duration
 }
 
-// NewBot 创建 Discord bot 实例
-func NewBot(cfg *config.DiscordBotConfig, tm *api.TaskManager, eb *api.EventBus, lh *consolelog.Hub, enqueueTask func(*api.Task) error) *Bot {
+// NewBot 创建 Discord bot 实例。
+func NewBot(cfg *config.DiscordBotConfig, runtime bot.Runtime) *Bot {
 	return &Bot{
 		config:                cfg,
-		taskManager:           tm,
-		eventBus:              eb,
-		logHub:                lh,
-		enqueueTask:           enqueueTask,
-		tracker:               bot.NewTaskTracker(),
-		stopCh:                make(chan struct{}),
+		core:                  bot.NewInteractiveCore(runtime, true),
 		gatewayStartupTimeout: defaultGatewayStartupTimeout,
 	}
+}
+
+func (b *Bot) getSession() *discordgo.Session {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.session
+}
+
+func (b *Bot) setSession(session *discordgo.Session) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.session = session
 }
 
 // Start 启动 bot。非阻塞，使用 discordgo Gateway 连接。
@@ -57,7 +54,7 @@ func (b *Bot) Start() error {
 	if err != nil {
 		return fmt.Errorf("discord: failed to create session: %w", err)
 	}
-	b.session = session
+	b.setSession(session)
 
 	session.AddHandler(b.handleInteraction)
 
@@ -73,26 +70,19 @@ func (b *Bot) Start() error {
 	}
 	log.Infof("[bot-discord] Started account=%s", session.State.User.Username)
 
-	// Command registration is part of startup too. Keep it on the same bounded
-	// HTTP policy instead of restoring an unbounded client after Gateway open.
 	registrationTimeout := b.gatewayStartupTimeout
 	if registrationTimeout <= 0 {
 		registrationTimeout = defaultGatewayStartupTimeout
 	}
 	originalClientTimeout := session.Client.Timeout
 	session.Client.Timeout = registrationTimeout
-	err = b.registerCommands()
+	err = b.registerCommands(session)
 	session.Client.Timeout = originalClientTimeout
 	if err != nil {
 		log.Warnf("[bot-discord] Register commands failed error=%q", err.Error())
 	}
 
-	api.RunBotEventLoop(b.eventBus, b.stopCh, &b.wg, func(evt api.SSEEvent) {
-		b.notifyTaskChanges(evt.Data)
-	})
-	if b.logHub != nil {
-		api.RunBotLogLoop(b.logHub, b.stopCh, &b.wg, b.sendLogAlert)
-	}
+	b.core.StartLoops(b.deliverTask, b.sendLogAlert)
 	return nil
 }
 
@@ -103,9 +93,7 @@ func (b *Bot) Start() error {
 // gateway that stalls after the handshake would otherwise block Open forever.
 // On timeout we interrupt the tracked raw connections (never session.Close,
 // which needs the lock Open is holding) so the blocked reads return and the
-// Open goroutine exits on its own. The returned bool reports whether the
-// timeout fired: the caller must not restore connection deadlines in that
-// case, because clearing them would let the still-blocked read continue.
+// Open goroutine exits on its own.
 func (b *Bot) openSessionBounded(session *discordgo.Session, interrupt func()) (err error, timedOut bool) {
 	timeout := b.gatewayStartupTimeout
 	if timeout <= 0 {
@@ -135,18 +123,19 @@ func (b *Bot) openSessionBounded(session *discordgo.Session, interrupt func()) (
 
 // Stop 停止 bot，关闭 Gateway 连接。
 func (b *Bot) Stop() {
-	b.stopOnce.Do(func() {
-		close(b.stopCh)
-		b.wg.Wait()
-		if b.session != nil {
-			if err := b.session.Close(); err != nil {
+	if b.core == nil {
+		return
+	}
+	b.core.Stop(nil, func() {
+		if session := b.getSession(); session != nil {
+			if err := session.Close(); err != nil {
 				log.Warnf("[bot-discord] Stop failed error=%q", err.Error())
 			}
 		}
 	})
 }
 
-// Name 返回 bot 名称
+// Name 返回 bot 名称。
 func (b *Bot) Name() string { return "discord" }
 
 func applyGatewayStartupDeadline(session *discordgo.Session, timeout time.Duration) (restore func(), interrupt func()) {
@@ -192,10 +181,8 @@ func applyGatewayStartupDeadline(session *discordgo.Session, timeout time.Durati
 		}
 	}
 	interrupt = func() {
-		// 使已跟踪的连接立即超时。注意：discordgo 的 Open 全程持有
-		// s.Lock()（跨 Hello/READY 无界读），session.Close() 也需要该锁，
-		// 在 Open 卡死时调用会死锁——所以这里只打断底层连接，让阻塞的
-		// 读返回，Open 随后自行退出并释放锁。
+		// discordgo 的 Open 在无界读阶段持续持有 s.Lock()，调用 session.Close() 会死锁；
+		// 通过截止底层连接唤醒阻塞读，让 Open 自行退出并释放锁。
 		connectionsMu.Lock()
 		defer connectionsMu.Unlock()
 		for _, conn := range connections {

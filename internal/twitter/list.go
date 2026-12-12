@@ -8,6 +8,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	log "github.com/sirupsen/logrus"
 	"github.com/tidwall/gjson"
+	"github.com/unkmonster/tmd/internal/logging"
 )
 
 type ListBase interface {
@@ -33,11 +34,11 @@ func GetLst(ctx context.Context, client *resty.Client, id uint64) (*List, error)
 	api := listByRestId{}
 	api.id = id
 	url := makeUrl(&api)
-	log.Debugf("[twitter] List request list_id=%d account=%s endpoint=%s", id, clientNameForLog(client), endpointForLog(url))
+	log.Debugf("[twitter] List request list_id=%d account=%s endpoint=%s", id, ClientNameForLog(client), endpointForLog(url))
 
 	body, err := doSingleClientGet(ctx, client, url)
 	if err != nil {
-		log.Debugf("[twitter] List request failed list_id=%d account=%s error=%q", id, clientNameForLog(client), errorForLog(err))
+		log.Debugf("[twitter] List request failed list_id=%d account=%s error=%q", id, ClientNameForLog(client), logging.RedactError(err))
 		return nil, err
 	}
 
@@ -47,7 +48,7 @@ func GetLst(ctx context.Context, client *resty.Client, id uint64) (*List, error)
 
 func parseList(list *gjson.Result) (*List, error) {
 	if !list.Exists() || !list.IsObject() {
-		return nil, fmt.Errorf("%w: the list doesn't exist", ErrListNotFound)
+		return nil, fmt.Errorf("%w: %w: the list doesn't exist", ErrListNotFound, ErrResourceUnavailable)
 	}
 	id_str := list.Get("id_str")
 	member_count := list.Get("member_count")
@@ -56,7 +57,7 @@ func parseList(list *gjson.Result) (*List, error) {
 	result := List{}
 	result.Id = id_str.Uint()
 	if result.Id == 0 {
-		return nil, fmt.Errorf("%w: the list doesn't exist", ErrListNotFound)
+		return nil, fmt.Errorf("%w: %w: the list doesn't exist", ErrListNotFound, ErrResourceUnavailable)
 	}
 	result.MemberCount = int(member_count.Int())
 	result.Name = html.UnescapeString(name.String())
@@ -82,7 +83,7 @@ func itemContentsToUsers(itemContents []gjson.Result) MembersResult {
 		}
 		u, _, err := parseUserResults(&user_results)
 		if err != nil {
-			log.Debugf("[twitter] User parse failed error=%q", errorForLog(err))
+			log.Debugf("[twitter] User parse failed error=%q", logging.RedactError(err))
 			continue
 		}
 		if u != nil {

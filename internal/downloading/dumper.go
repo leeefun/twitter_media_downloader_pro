@@ -363,6 +363,9 @@ func (d *JsonTweetDumper) Remove(sourcePath string, tweetID uint64) bool {
 	}
 	delete(d.set[sourcePath], tweetID)
 	entry := d.data[sourcePath]
+	if entry.Dirs != nil {
+		delete(entry.Dirs, tweetID)
+	}
 	for i, tw := range entry.Tweets {
 		if tw.Id == tweetID {
 			entry.Tweets = append(entry.Tweets[:i], entry.Tweets[i+1:]...)

@@ -132,25 +132,25 @@ func (sc *Scheduler) Start() {
 		return
 	}
 
-	activeCount, started := sc.startLocked(true)
+	activeCount, totalCount, started := sc.startLocked(true)
 	if !started {
 		return
 	}
-	log.Infof("[scheduler] Started active=%d total=%d", activeCount, len(sc.entries))
+	log.Infof("[scheduler] Started active=%d total=%d", activeCount, totalCount)
 }
 
 func (sc *Scheduler) Stop() {
 	sc.lifecycleMu.Lock()
 	defer sc.lifecycleMu.Unlock()
 
-	if !sc.stopLocked() {
+	if !sc.stopLocked(true) {
 		log.Debug("[scheduler] Stop skipped reason=already_stopped")
 		return
 	}
 	log.Info("[scheduler] Stopped")
 }
 
-func (sc *Scheduler) startLocked(skipIfRunning bool) (int, bool) {
+func (sc *Scheduler) startLocked(skipIfRunning bool) (int, int, bool) {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 
@@ -159,17 +159,19 @@ func (sc *Scheduler) startLocked(skipIfRunning bool) (int, bool) {
 		sc.hasEverStarted = true
 	}
 	if sc.started && skipIfRunning {
-		return 0, false
+		return 0, len(sc.entries), false
 	}
 
 	log.Debug("[scheduler] Start launch begin")
-	return sc.launchGoroutinesLocked(), true
+	return sc.launchGoroutinesLocked(), len(sc.entries), true
 }
 
-func (sc *Scheduler) stopLocked() bool {
+func (sc *Scheduler) stopLocked(permanent bool) bool {
 	log.Debug("[scheduler] Stop lock begin")
 	sc.mu.Lock()
-	sc.stopRequested = true
+	if permanent {
+		sc.stopRequested = true
+	}
 	if !sc.started {
 		sc.mu.Unlock()
 		return false
@@ -241,7 +243,7 @@ func (sc *Scheduler) Reload() error {
 	wasStarted := sc.IsRunning()
 	log.Debugf("[scheduler] Reload stopping was_started=%t", wasStarted)
 
-	if wasStarted && sc.stopLocked() {
+	if wasStarted && sc.stopLocked(false) {
 		log.Info("[scheduler] Stopped reason=reload")
 	}
 
@@ -250,7 +252,7 @@ func (sc *Scheduler) Reload() error {
 		log.Warnf("[scheduler] Reload failed was_started=%t error=%q", wasStarted, err.Error())
 		if wasStarted {
 			log.Debug("[scheduler] Reload recovery start")
-			activeCount, _ := sc.startLocked(false)
+			activeCount, _, _ := sc.startLocked(false)
 			log.Infof("[scheduler] Recovered active=%d", activeCount)
 		}
 		callback, running, statusesCopy := sc.statusChangeSnapshot()
@@ -263,7 +265,7 @@ func (sc *Scheduler) Reload() error {
 
 	if wasStarted {
 		log.Debug("[scheduler] Reload restart begin")
-		activeCount, _ := sc.startLocked(false)
+		activeCount, _, _ := sc.startLocked(false)
 		log.Infof("[scheduler] Restarted active=%d", activeCount)
 	}
 
@@ -629,9 +631,36 @@ func (sc *Scheduler) releaseTriggeringLocked(idx int, acquiredGen int64) {
 	sc.mu.Unlock()
 }
 
+// SetOnStatusChange 线程安全地注册调度状态变更回调。
+func (sc *Scheduler) SetOnStatusChange(fn ScheduleStatusChangeFunc) {
+	sc.mu.Lock()
+	sc.OnStatusChange = fn
+	sc.mu.Unlock()
+}
+
 func (sc *Scheduler) applyConfig(entries []ScheduleEntry, parsed []*ParsedSchedule, statuses []ScheduleStatus) {
 	log.Debugf("[scheduler] Config swap entries=%d", len(entries))
 	sc.mu.Lock()
+	prevByID := make(map[string]ScheduleStatus, len(sc.statuses))
+	for _, st := range sc.statuses {
+		if st.Entry.ID != "" {
+			prevByID[st.Entry.ID] = st
+		}
+	}
+	for i := range statuses {
+		prev, ok := prevByID[statuses[i].Entry.ID]
+		if !ok {
+			continue
+		}
+		if prev.LastRunAt != nil {
+			t := *prev.LastRunAt
+			statuses[i].LastRunAt = &t
+		}
+		statuses[i].RunCount = prev.RunCount
+		statuses[i].LastTaskID = prev.LastTaskID
+		statuses[i].LastError = prev.LastError
+		statuses[i].ConsecutiveFailures = prev.ConsecutiveFailures
+	}
 	sc.entries = entries
 	sc.parsed = parsed
 	sc.statuses = statuses

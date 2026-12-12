@@ -663,3 +663,16 @@ func TestDumperGetTotalDropsMissingEntities(t *testing.T) {
 	assert.Equal(t, uint64(100), items[0].Tweet.Id)
 	assert.Equal(t, 1, dumper.Count(), "缺失实体的失败记录应被丢弃")
 }
+
+func TestJsonTweetDumper_RemoveCleansDirsEntry(t *testing.T) {
+	dumper := NewJsonDumper()
+	dumper.PushWithDir("src.json", "file", "users/a", &twitter.Tweet{Id: 10, CreatedAt: time.Now()})
+	dumper.PushWithDir("src.json", "file", "users/b", &twitter.Tweet{Id: 20, CreatedAt: time.Now()})
+
+	require.True(t, dumper.Remove("src.json", 10))
+	entry := dumper.data["src.json"]
+	require.NotNil(t, entry)
+	_, hasRemovedDir := entry.Dirs[10]
+	assert.False(t, hasRemovedDir, "removed tweet ID must also be deleted from Dirs")
+	assert.Equal(t, "users/b", entry.Dirs[20])
+}

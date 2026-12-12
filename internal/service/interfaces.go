@@ -2,7 +2,15 @@ package service
 
 import (
 	"context"
+
+	"github.com/unkmonster/tmd/internal/downloading"
 )
+
+// ErrorSummary 汇总持久化的常规与 JSON 失败推文摘要。
+type ErrorSummary struct {
+	Regular map[int]int
+	JSON    []downloading.JsonDumpSummary
+}
 
 // DownloadOptions 下载选项
 type DownloadOptions struct {
@@ -36,6 +44,9 @@ type DownloadService interface {
 
 	// RetryAllFailed 重试所有历史失败推文（普通下载和 JSON 导入）
 	RetryAllFailed(ctx context.Context, taskID string, reporter ProgressReporter) error
+
+	// GetErrorSummary 在服务持锁保护下读取当前持久化的失败推文摘要。
+	GetErrorSummary() (ErrorSummary, error)
 
 	// ClearErrors 清除所有失败推文记录
 	ClearErrors() error

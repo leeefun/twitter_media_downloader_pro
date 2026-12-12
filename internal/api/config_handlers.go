@@ -1,42 +1,28 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	log "github.com/sirupsen/logrus"
 
 	"github.com/unkmonster/tmd/internal/config"
 	"github.com/unkmonster/tmd/internal/logging"
-	"github.com/unkmonster/tmd/internal/utils"
 )
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	s.configMu.RLock()
 	defer s.configMu.RUnlock()
 
-	maxDownloadRoutine := s.config.MaxDownloadRoutine
-	if maxDownloadRoutine == 0 {
-		maxDownloadRoutine = config.DefaultMaxDownloadRoutine()
-	}
-	maxUserFetchConcurrent := s.config.MaxUserFetchConcurrent
-	if maxUserFetchConcurrent == 0 {
-		maxUserFetchConcurrent = config.DefaultMaxUserFetchConcurrent()
-	}
-	maxFileNameLen := s.config.MaxFileNameLen
-	if maxFileNameLen == 0 {
-		maxFileNameLen = utils.DefaultMaxFileNameLen
-	}
-
 	resp := ConfigResponse{
 		RootPath:               s.config.RootPath,
-		MaxDownloadRoutine:     maxDownloadRoutine,
-		MaxUserFetchConcurrent: maxUserFetchConcurrent,
-		MaxFileNameLen:         maxFileNameLen,
+		MaxDownloadRoutine:     s.config.EffectiveMaxDownloadRoutine(),
+		MaxUserFetchConcurrent: s.config.EffectiveMaxUserFetchConcurrent(),
+		MaxFileNameLen:         s.config.EffectiveMaxFileNameLen(),
 	}
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(resp))
 }
@@ -77,13 +63,7 @@ func (s *Server) handleGetConfigRaw(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleUpdateConfigRaw(w http.ResponseWriter, r *http.Request) {
 	var req ConfigUpdateRequest
-	s.limitJSONBody(w, r, rawContentBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[config] Invalid request body operation=update_raw error=%q", err.Error())
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, rawContentBodyLimit, "config", true, &req) {
 		return
 	}
 
@@ -102,41 +82,7 @@ func (s *Server) handleUpdateConfigRaw(w http.ResponseWriter, r *http.Request) {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 
-	confPath := filepath.Join(s.appRootPath, "conf.yaml")
-
-	backupName, err := config.CreateBackup(confPath)
-	if err != nil {
-		log.Warnf("[config] Backup create failed path=%q error=%q", logging.Path(confPath), err.Error())
-	}
-
-	if err := config.WriteConf(confPath, testConf); err != nil {
-		log.Errorf("[config] Config write failed path=%q error=%q", logging.Path(confPath), err.Error())
-		s.writeErrorDetail(w, http.StatusInternalServerError, "Failed to write config", err.Error())
-		return
-	}
-
-	log.Infof("[config] Saved operation=update_raw path=%q backup=%q", logging.Path(confPath), logging.Path(backupName))
-
-	// 检测 api_key 是否被修改，以确定生效消息
-	oldAPIKey := s.config.APIKey
-	*s.config = *testConf
-	apiKeyChanged := oldAPIKey != s.config.APIKey
-
-	yamlPreview, err := config.MarshalConf(testConf)
-	if err != nil {
-		log.Warnf("[config] YAML preview marshal failed operation=update_raw error=%q", err.Error())
-	}
-
-	message := "Configuration saved successfully. Please restart TMD manually for changes to take effect."
-	if apiKeyChanged {
-		message = "Configuration saved. API Key has been updated and takes effect immediately. Other changes may require a restart."
-	}
-
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
-		"message":      message,
-		"backup":       backupName,
-		"yaml_preview": string(yamlPreview),
-	}))
+	s.commitConfigLocked(w, testConf, "update_raw", nil)
 }
 
 type configFieldMeta struct {
@@ -151,6 +97,18 @@ type configFieldMeta struct {
 	IsSensitive bool
 }
 
+var (
+	configFieldMetaOnce  sync.Once
+	cachedConfigFieldMeta []configFieldMeta
+)
+
+func getConfigFieldMeta() []configFieldMeta {
+	configFieldMetaOnce.Do(func() {
+		cachedConfigFieldMeta = buildConfigFieldMeta(config.GetFieldDefs())
+	})
+	return cachedConfigFieldMeta
+}
+
 func buildConfigFieldMeta(fieldDefs []config.FieldDef) []configFieldMeta {
 	metaCache := make([]configFieldMeta, len(fieldDefs))
 	for i, fd := range fieldDefs {
@@ -158,7 +116,7 @@ func buildConfigFieldMeta(fieldDefs []config.FieldDef) []configFieldMeta {
 			Name:     fd.Name,
 			Prompt:   fd.Prompt,
 			Default:  fd.Default,
-			Required: fd.Default == "",
+			Required: fd.Required,
 		}
 		switch fd.Name {
 		case "root_path":
@@ -194,7 +152,7 @@ func buildConfigFieldMeta(fieldDefs []config.FieldDef) []configFieldMeta {
 
 func buildConfigFieldItems(conf *config.Config) []ConfigFieldItem {
 	fieldDefs := config.GetFieldDefs()
-	metaCache := buildConfigFieldMeta(fieldDefs)
+	metaCache := getConfigFieldMeta()
 	items := make([]ConfigFieldItem, 0, len(metaCache))
 	for i, m := range metaCache {
 		val := config.GetFieldValue(conf, fieldDefs[i])
@@ -251,13 +209,7 @@ func (s *Server) handleGetConfigFields(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleSaveConfigFields(w http.ResponseWriter, r *http.Request) {
 	var req ConfigFieldsRequest
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[config] Invalid request body operation=save_fields error=%q", err.Error())
-		s.writeErrorDetail(w, http.StatusBadRequest, "Invalid request body", err.Error())
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "config", true, &req) {
 		return
 	}
 
@@ -298,6 +250,12 @@ func (s *Server) handleSaveConfigFields(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	s.commitConfigLocked(w, newConf, "save_fields", map[string]interface{}{
+		"fields": buildConfigFieldItems(newConf),
+	})
+}
+
+func (s *Server) commitConfigLocked(w http.ResponseWriter, newConf *config.Config, op string, extra map[string]interface{}) {
 	confPath := filepath.Join(s.appRootPath, "conf.yaml")
 
 	backupName, err := config.CreateBackup(confPath)
@@ -306,35 +264,39 @@ func (s *Server) handleSaveConfigFields(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := config.WriteConf(confPath, newConf); err != nil {
-		log.Errorf("[config] Config write failed path=%q error=%q", logging.Path(confPath), err.Error())
+		log.Errorf("[config] Config write failed operation=%s path=%q error=%q", op, logging.Path(confPath), err.Error())
 		s.writeErrorDetail(w, http.StatusInternalServerError, "Failed to save config", err.Error())
 		return
 	}
 
-	log.Infof("[config] Saved operation=save_fields path=%q backup=%q", logging.Path(confPath), logging.Path(backupName))
+	log.Infof("[config] Saved operation=%s path=%q backup=%q", op, logging.Path(confPath), logging.Path(backupName))
 
-	// 检测 api_key 是否被修改，以确定生效消息
-	// 使用生效值比较而非原始表单值，避免空字符串误判为变更
-	apiKeyChanged := newConf.APIKey != s.config.APIKey
-
-	*s.config = *newConf
+	oldAPIKey := ""
+	if s.config != nil {
+		oldAPIKey = s.config.APIKey
+		*s.config = *newConf
+	}
+	apiKeyChanged := oldAPIKey != newConf.APIKey
 
 	yamlPreview, err := config.MarshalConf(newConf)
 	if err != nil {
-		log.Warnf("[config] YAML preview marshal failed operation=save_fields error=%q", err.Error())
+		log.Warnf("[config] YAML preview marshal failed operation=%s error=%q", op, err.Error())
 	}
 
 	message := "Configuration saved successfully. Please restart TMD manually for changes to take effect."
 	if apiKeyChanged {
-		message = "Configuration saved. API Key has been updated and takes effect immediately."
+		message = "Configuration saved. API Key has been updated and takes effect immediately. Other changes may require a restart."
 	}
 
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
+	payload := map[string]interface{}{
 		"message":      message,
 		"backup":       backupName,
 		"yaml_preview": string(yamlPreview),
-		"fields":       buildConfigFieldItems(newConf),
-	}))
+	}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	s.writeJSON(w, http.StatusOK, NewSuccessResponse(payload))
 }
 
 func maskSensitive(s string) string {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 	"github.com/tidwall/gjson"
+	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/utils"
 )
 
@@ -189,7 +190,7 @@ func itemContentsToTweets(itemContents []gjson.Result) []*Tweet {
 		tweetResults := itemContent.Get("tweet_results")
 		tw, err := parseTweetResults(&tweetResults)
 		if err != nil {
-			log.Debugf("[twitter] Tweet parse failed error=%q", errorForLog(err))
+			log.Debugf("[twitter] Tweet parse failed error=%q", logging.RedactError(err))
 			continue
 		}
 		if tw != nil {
@@ -275,7 +276,7 @@ func (u *User) GetMediasWithPool(ctx context.Context, master *resty.Client, addi
 			&sticky,
 		)
 		if err != nil {
-			log.Debugf("[twitter] UserMedia page failed user=%s account=%s error=%q", u.ScreenName, clientNameForLog(sticky), errorForLog(err))
+			log.Debugf("[twitter] UserMedia page failed user=%s account=%s error=%q", u.ScreenName, ClientNameForLog(sticky), logging.RedactError(err))
 			return nil, err
 		}
 

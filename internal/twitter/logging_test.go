@@ -1,10 +1,15 @@
 package twitter
 
 import (
-	"errors"
+	"bytes"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-resty/resty/v2"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestTwitterLogHelpers(t *testing.T) {
@@ -14,11 +19,11 @@ func TestTwitterLogHelpers(t *testing.T) {
 		clientScreenNames.Delete(client)
 	})
 
-	if got := clientNameForLog(client); got != "@alice" {
-		t.Fatalf("clientNameForLog() = %q, want @alice", got)
+	if got := ClientNameForLog(client); got != "@alice" {
+		t.Fatalf("ClientNameForLog() = %q, want @alice", got)
 	}
-	if got := clientNameForLog(nil); got != "unknown" {
-		t.Fatalf("clientNameForLog(nil) = %q, want unknown", got)
+	if got := ClientNameForLog(nil); got != "unknown" {
+		t.Fatalf("ClientNameForLog(nil) = %q, want unknown", got)
 	}
 }
 
@@ -33,13 +38,111 @@ func TestEndpointForLog(t *testing.T) {
 	}
 }
 
-func TestErrorForLogRedactsSensitiveText(t *testing.T) {
-	got := errorForLog(errors.New("request failed token=secret-token"))
+func TestSetClientLogger(t *testing.T) {
+	client := resty.New()
+	var buf bytes.Buffer
 
-	if got == "" {
-		t.Fatal("errorForLog should preserve non-empty error text")
+	SetClientLogger(client, &buf)
+	assert.NotNil(t, client)
+}
+
+func TestSetClientLogger_NilWriter(t *testing.T) {
+	client := resty.New()
+	SetClientLogger(client, io.Discard)
+	assert.NotNil(t, client)
+}
+
+func TestSetClientLogger_MultipleCalls(t *testing.T) {
+	client := resty.New()
+	var buf1, buf2 bytes.Buffer
+
+	SetClientLogger(client, &buf1)
+	SetClientLogger(client, &buf2)
+	assert.NotNil(t, client)
+}
+
+func TestSetClientLogger_FullLogging(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "abc123")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+
+	client := resty.New()
+	var buf bytes.Buffer
+	SetClientLogger(client, &buf)
+
+	resp, err := client.R().
+		SetHeader("Authorization", "Bearer supersecret-token").
+		SetHeader("Cookie", "auth_token=supersecret-cookie; ct0=supersecret-ct0").
+		SetHeader("X-Csrf-Token", "supersecret-csrf").
+		Get(server.URL + "/media")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode())
+
+	out := buf.String()
+	assert.Contains(t, out, "~~~ REQUEST ~~~")
+	assert.Contains(t, out, "GET")
+	assert.Contains(t, out, "/media")
+	assert.Contains(t, out, "~~~ RESPONSE ~~~")
+	assert.Contains(t, out, "200 OK")
+	assert.Contains(t, out, "TIME DURATION")
+	assert.Contains(t, out, `{"ok":true}`)
+	assert.NotContains(t, out, "supersecret-token")
+	assert.NotContains(t, out, "supersecret-cookie")
+	assert.NotContains(t, out, "supersecret-ct0")
+	assert.NotContains(t, out, "supersecret-csrf")
+	assert.Contains(t, out, "[redacted:")
+}
+
+func TestSetClientLogger_RedactsURLAndBodies(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"response-secret","ok":true}`))
+	}))
+	defer server.Close()
+
+	client := resty.New()
+	var buf bytes.Buffer
+	SetClientLogger(client, &buf)
+
+	target := strings.Replace(server.URL, "://", "://url-user:url-password@", 1)
+	resp, err := client.R().
+		SetHeader("Content-Type", "application/json").
+		SetBody(`{"password":"request-secret"}`).
+		Post(target + "/session?token=query-secret")
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode())
+
+	out := buf.String()
+	for _, secret := range []string{"query-secret", "request-secret", "response-secret", "url-user", "url-password"} {
+		assert.NotContains(t, out, secret)
 	}
-	if got == "request failed token=secret-token" {
-		t.Fatalf("errorForLog leaked secret: %s", got)
+	assert.Contains(t, out, "[redacted:")
+}
+
+func TestSetClientLogger_LargeResponseStaysUnderLumberjackLimit(t *testing.T) {
+	big := strings.Repeat(`"field":"value",`, 40000)
+	body := `{"data":{"user":{"timeline":{` + big + `}}}}`
+	if len(body) < 600*1024 {
+		t.Fatalf("test body too small: %d bytes", len(body))
 	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+
+	client := resty.New()
+	var buf bytes.Buffer
+	SetClientLogger(client, &buf)
+
+	resp, err := client.R().Get(server.URL)
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode())
+
+	out := buf.String()
+	assert.Less(t, len(out), 2*1024*1024, "debug block must stay under lumberjack MaxSize or the write is dropped")
+	assert.Contains(t, out, "TOO LARGE")
 }

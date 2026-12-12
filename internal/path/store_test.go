@@ -480,3 +480,22 @@ func mustNormalizeRoot(t *testing.T, root string) string {
 	require.NoError(t, err)
 	return normalized
 }
+
+func TestResolveStorePathDoesNotCreateDirs(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, "uncreated-store")
+
+	sp, err := ResolveStorePath(root)
+	require.NoError(t, err)
+	assert.Equal(t, root, sp.Root)
+	assert.Equal(t, filepath.Join(root, "users"), sp.Users)
+	assert.Equal(t, filepath.Join(root, ".data"), sp.Data)
+
+	_, statErr := os.Stat(root)
+	assert.True(t, os.IsNotExist(statErr), "ResolveStorePath should not create directories")
+
+	require.NoError(t, sp.EnsureDirs())
+	assert.DirExists(t, sp.Root)
+	assert.DirExists(t, sp.Users)
+	assert.DirExists(t, sp.Data)
+}

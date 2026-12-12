@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path"
@@ -285,4 +286,45 @@ func GetExtFromUrl(u string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// WriteFileAtomic 通过同目录临时文件 + Sync + Rename 原子落盘，避免写入中断留下截断文件。
+func WriteFileAtomic(targetPath string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+
+	file, err := os.CreateTemp(dir, filepath.Base(targetPath)+".tmp-*")
+	if err != nil {
+		return err
+	}
+
+	tmpPath := file.Name()
+	success := false
+	defer func() {
+		file.Close()
+		if !success {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := file.Chmod(perm); err != nil {
+		return err
+	}
+	if _, err := io.Copy(file, bytes.NewReader(data)); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, targetPath); err != nil {
+		return err
+	}
+
+	success = true
+	return nil
 }

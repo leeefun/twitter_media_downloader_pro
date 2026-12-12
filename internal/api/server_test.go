@@ -116,6 +116,10 @@ func (f *fakeDownloadService) ClearErrors() error {
 	return nil
 }
 
+func (f *fakeDownloadService) GetErrorSummary() (service.ErrorSummary, error) {
+	return service.ErrorSummary{Regular: make(map[int]int)}, nil
+}
+
 // setupTestServer 创建测试服务器
 func setupTestServer(t *testing.T) (*Server, *sqlx.DB) {
 	return setupTestServerWithAppRoot(t, t.TempDir())

@@ -13,11 +13,13 @@ main.go
 internal/cli / internal/api
   └─ 统一调用 internal/service.DownloadService
 
+internal/api ◀──(实现 bot.Runtime 注入)── internal/bot/*
+
 internal/service
   └─ 编排 downloading / downloader / twitter / database / path
 ```
 
-整体上采用"入口层 + 应用服务层 + 业务层 + 基础设施层"的结构，核心复用点是 **`internal/service`**：CLI 和 API Server 共用同一套下载编排逻辑，避免两边各自维护一份下载流程。
+整体上采用“入口层 + 应用服务层 + 业务层 + 基础设施层”的结构。核心复用点是 **`internal/service`**：CLI 和 API Server 共用同一套下载编排逻辑，Bot 交互引擎通过 `internal/bot.Runtime` 接口接入控制面而不反向依赖 `internal/api`。
 
 `internal/api` 的 HTTP 路由集中在 `server.go`，除下载、任务与配置端点外，还提供下载页聚合端点 `GET /api/v1/download/context`、任务服务端查询 `GET /api/v1/tasks/query` 与批量任务操作 `POST /api/v1/tasks/batch/{cancel,retry,delete}`；任务结果 `TaskResult` 带可选 `failed_details`（最多 50 条失败明细）。
 
@@ -33,31 +35,30 @@ internal/service
            │
 ┌──────────▼──────────────────────────────────────────────────┐
 │  internal/config (配置层)                                    │
-│  - config.go: 配置结构、读写、环境变量覆盖、交互式配置             │
+│  - config.go / defaults: 配置结构、默认值、环境变量覆盖、校验   │
 └──────────┬──────────────────────────────────────────────────┘
            │
 ┌──────────▼───────────────────┐  ┌─────────────────────▼─────────────────────────┐
 │  internal/twitter            │  │  internal/database                            │
-│  (API 客户端层)               │  │  (数据持久化层)                                  │
+│  (Twitter API 客户端层)       │  │  (数据持久化层，测试同目录共置)                 │
 │                              │  │                                               │
-│  - client.go: 登录与客户端管理 │  │  - connect/sqlite/schema                       │
-│  - api.go: 请求封装与通用能力  │  │  - sqlite_schema/sqlite_migration              │
-│  - user/tweet/list/timeline  │  │  - model/query/helpers                        │
-│  - batch_login.go: 多账号     │  │  - user/lst/user_entity/lst_entity            │
-│                              │  │  - user_link/user_sync                        │
-│                              │  │  - path_validation                            │
+│  - client.go / api.go        │  │  - connect/sqlite/schema/errors               │
+│  - user/tweet/list/timeline  │  │  - sqlite_schema/sqlite_migration              │
+│  - batch_login.go: 多账号     │  │  - model/query/helpers/timestamps             │
+│                              │  │  - user/lst/user_entity/lst_entity            │
+│                              │  │  - user_link/user_sync/entity_location         │
+│                              │  │  - entity_removal_journal/path_validation      │
 │                              │  │  - tx/manager                                 │
 └──────────┬───────────────────┘  └────────────────────────┬──────────────────────┘
            │                                               │
            └────────────────┬──────────────────────────────┘
                             │
           ┌─────────────────▼───────────────────────────┐
-          │  🎯 internal/service (Service 层)           │
-          │        ★ 核心业务编排层 ★                    │
+          │  internal/service (应用服务编排层)            │
           │                                             │
           │  - interfaces.go: DownloadService 接口       │
-          │  - download_service.go: 用户/列表/关注/       │
-          │    JSON/Profile/重试等统一入口                 │
+          │  - download_service.go: 统一下载/补档/重试    │
+          │    与错误摘要查询入口                          │
           │  - deps.go: 依赖注入与构造                     │
           │  - progress.go: 进度上报                      │
           └─────────────────┬───────────────────────────┘
@@ -66,18 +67,19 @@ internal/service
           │                 │                           │
 ┌─────────▼────────┐   ┌────▼───────────┐     ┌─────────▼─────────┐
 │  internal/api    │   │  internal/cli  │     │  internal/path    │
-│  (Server 层)     │   │  (CLI 层)       │     │  (路径工具)        │
+│  (Server 层)     │   │  (CLI 层)       │     │  (路径解析与建目)   │
 │                  │   │                │     │                   │
 │  - server.go     │   │  - args.go     │     │  - store.go       │
-│  - download_*    │   │  - executor.go │     │                   │
-│  - task_manager  │   │                │     │                   │
-│  - download_queue│   │                │     │                   │
-│  - progress / sse│   │                │     │                   │
-│  - db/config/    │   │                │     │                   │
-│    cookie/log_*  │   │                │     │                   │
-│  - scheduler_*   │   │                │     │                   │
-│  - event_bus.go  │   │                │     │                   │
-└────────┬─────────┘   └────────────────┘     └───────────────────┘
+│  - bot_runtime.go│   │  - executor.go │     └───────────────────┘
+│  - download_*    │   └────────────────┘
+│  - context/task_*│
+│  - download_queue│   ┌───────────────────────────────────────────┐
+│  - progress / sse│   │  internal/bot (Bot 运行时与交互/推送引擎)   │
+│  - db/config/    │   │  - bot.go / runtime.go / commands.go       │
+│    cookie/log_*  │   │  - core.go / interactive.go / push.go     │
+│  - scheduler_*   │   │  - format.go / tracker.go                  │
+│  - event_bus.go  │   │  - telegram/discord/feishu/wechat/gotify/pushover │
+└────────┬─────────┘   └───────────────────────────────────────────┘
          │
          ▼
 ┌─────────────────────────────────────────────────────────────┐
@@ -96,27 +98,27 @@ internal/service
 └──────────┬──────────────────────────────────────────────────┘
            │
 ┌──────────▼──────────────────────────────────────────────────┐
-│  internal/entity (数据实体层)                                 │
-│  - interface.go / user.go / list.go / sync.go               │
+│  internal/entity (实体生命周期与存储管理层)                    │
+│  - interface.go / lifecycle.go / user.go / list.go          │
+│  - storage.go / sync.go / operation_lock.go / errors.go     │
 ├─────────────────────────────────────────────────────────────┤
-│  internal/downloader (基础设施层 - 通用下载)                   │
-│  - downloader.go: 单文件下载、流式下载、大小校验                 │
-│  - file_writer.go: 原子写入、跳过未变化文件、并发锁管理           │
-│  - version_manager.go: 版本备份（流式复制、保留最近 20 份）      │
+│  internal/downloader (通用下载与原子写入设施)                  │
+│  - downloader.go / file_writer.go / version_manager.go      │
 ├─────────────────────────────────────────────────────────────┤
 │  internal/naming (命名服务)                                  │
 │  - base.go / tweet_naming.go / user_naming.go / list_naming.go │
 ├─────────────────────────────────────────────────────────────┤
 │  internal/scheduler (定时任务调度器)                          │
-│  - scheduler.go: 调度执行与状态维护                            │
-│  - types.go: ScheduleEntry / ScheduleStatus / ParsedSchedule│
+│  - scheduler.go / types.go                                  │
 ├─────────────────────────────────────────────────────────────┤
-│  internal/consolelog (控制台日志)                             │
-│  - hub.go: 日志捕获和分发中心，支持 SSE 实时推送                  │
+│  internal/consolelog (控制台日志捕获与 SSE 中心)               │
+│  - hub.go                                                   │
 ├─────────────────────────────────────────────────────────────┤
-│  internal/utils (工具层)                                     │
+│  internal/logging (日志初始化、脱敏与 lumberjack 轮转)         │
+├─────────────────────────────────────────────────────────────┤
+│  internal/utils (跨包基础工具)                               │
 │  - fs.go / http.go / algo.go / time_range.go / recovery.go  │
-│  - user.go / win32.go (Windows) / stub.go (!Windows)        │
+│  - user.go / twitter_media.go                               │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -124,11 +126,12 @@ internal/service
 
 | 原则 | 实现 |
 | --- | --- |
-| **Service 复用** | CLI 和 API 统一走 `DownloadService`，避免重复维护下载逻辑 |
+| **Service 复用** | CLI 和 API 统一走 `DownloadService`，共用同一套下载编排逻辑 |
+| **依赖方向受控** | `internal/arch_test.go` 通过 AST 检查边界，禁止低层包反向依赖高层包、`internal/bot/*` 导入 `internal/api` |
 | **入口与业务分离** | `internal/cli` / `internal/api` 只负责参数、HTTP、任务编排和响应 |
-| **业务与下载器分离** | `internal/downloading` 负责"下载什么、按什么流程下载"，`internal/downloader` 负责"文件怎么下、怎么写" |
-| **数据库集中管理** | SQLite schema、迁移、查询和实体同步集中在 `internal/database` |
-| **任务异步化** | Server 模式通过 TaskManager、DownloadQueue、SSE 推进长任务 |
+| **业务与下载器分离** | `internal/downloading` 负责下载流程与媒体提取，`internal/downloader` 负责 HTTP 下载、原子落盘与版本管理 |
+| **数据库集中管理** | SQLite schema、迁移、查询与实体位置索引集中在 `internal/database`，其余业务包不直调 `db`/`tx` SQL 方法 |
+| **任务异步化** | Server 模式通过 `TaskManager`、`DownloadQueue`、`EventBus` 与 SSE 推进长任务 |
 | **增量与重试** | 基于数据库和 `.data/errors.json` 做增量抓取与失败重试 |
 | **跨入口一致性** | 用户下载、列表下载、关注下载、JSON 导入、Profile 下载都通过 service 层统一暴露 |
 
@@ -136,53 +139,49 @@ internal/service
 
 ## Service 层架构
 
-重构后的代码引入了 **Service 层**，将核心下载逻辑从 CLI 和 API 中抽象出来，实现代码复用和统一业务逻辑。
+`internal/service` 承担应用服务编排职责，将核心下载、补档、标记与错误摘要查询逻辑统一收口在 `DownloadService` 接口之后。
 
-### 设计目标
+### 职责边界
 
-| 目标 | 实现 |
+| 职责 | 实现 |
 |------|------|
 | **统一业务逻辑** | CLI 和 API 共享同一套下载实现 |
 | **简化 CLI 层** | CLI 只负责参数解析和调用 Service |
-| **简化 API 层** | API 只负责 HTTP 路由和 SSE 推送 |
+| **简化 API 层** | API 只负责 HTTP 路由、鉴权、任务入队与 SSE 推送 |
 | **便于测试** | Service 接口易于 Mock 和单元测试 |
 
 ### DownloadService 接口
 
 ```go
 type DownloadService interface {
-    // 用户下载（单用户）
-    UserDownload(ctx context.Context, taskID string, screenName string, opts DownloadOptions, reporter ProgressReporter) error
-    
-    // 列表下载（单列表）
-    ListDownload(ctx context.Context, taskID string, listID uint64, opts DownloadOptions, reporter ProgressReporter) error
-    
-    // 关注列表下载
-    FollowingDownload(ctx context.Context, taskID string, screenName string, opts DownloadOptions, reporter ProgressReporter) error
-    
-    // 批量下载（多用户/多列表/多关注）
-    BatchDownload(ctx context.Context, taskID string, screenNames []string, listIDs []uint64, followingNames []string, opts DownloadOptions, reporter ProgressReporter) error
-    
-    // Profile 下载（指定用户）
-    ProfileDownload(ctx context.Context, taskID string, screenNames []string, reporter ProgressReporter) error
-    
-    // 列表 Profile 下载
-    ListProfileDownload(ctx context.Context, taskID string, listID uint64, reporter ProgressReporter) error
-    
-    // JSON 文件下载（第三方工具导出的推文 JSON）
-    JsonFileDownload(ctx context.Context, taskID string, paths []string, noRetry bool, reporter ProgressReporter) error
+	UserDownload(ctx context.Context, taskID string, screenName string, opts DownloadOptions, reporter ProgressReporter) error
 
-    // LoongTweet 文件夹下载（TMD 生成的 .loongtweet）
-    JsonFolderDownload(ctx context.Context, taskID string, paths []string, noRetry bool, reporter ProgressReporter) error
+	ListDownload(ctx context.Context, taskID string, listID uint64, opts DownloadOptions, reporter ProgressReporter) error
 
-    // 标记已下载
-    MarkDownloaded(ctx context.Context, taskID string, screenNames []string, listIDs []uint64, followingNames []string, markTime *string, reporter ProgressReporter) error
+	FollowingDownload(ctx context.Context, taskID string, screenName string, opts DownloadOptions, reporter ProgressReporter) error
 
-    // 重试所有历史失败推文（常规下载和 JSON 导入）
-    RetryAllFailed(ctx context.Context, taskID string, reporter ProgressReporter) error
+	ProfileDownload(ctx context.Context, taskID string, screenNames []string, reporter ProgressReporter) error
 
-    // 清除所有失败推文记录
-    ClearErrors() error
+	ListProfileDownload(ctx context.Context, taskID string, listID uint64, reporter ProgressReporter) error
+
+	MarkDownloaded(ctx context.Context, taskID string, screenNames []string, listIDs []uint64, followingNames []string, markTime *string, reporter ProgressReporter) error
+
+	// JsonFileDownload 从第三方工具导出的 JSON 文件下载推文媒体，并按需保存推文 .json/.txt 元数据。
+	JsonFileDownload(ctx context.Context, taskID string, paths []string, noRetry bool, reporter ProgressReporter) error
+
+	// JsonFolderDownload 从TMD生成的.loongtweet文件夹下载推文媒体
+	JsonFolderDownload(ctx context.Context, taskID string, paths []string, noRetry bool, reporter ProgressReporter) error
+
+	BatchDownload(ctx context.Context, taskID string, screenNames []string, listIDs []uint64, followingNames []string, opts DownloadOptions, reporter ProgressReporter) error
+
+	// RetryAllFailed 重试所有历史失败推文（普通下载和 JSON 导入）
+	RetryAllFailed(ctx context.Context, taskID string, reporter ProgressReporter) error
+
+	// GetErrorSummary 在服务持锁保护下读取当前持久化的失败推文摘要。
+	GetErrorSummary() (ErrorSummary, error)
+
+	// ClearErrors 清除所有失败推文记录
+	ClearErrors() error
 }
 ```
 
@@ -240,46 +239,42 @@ tmd/
 
 ### Web 前端
 
-`internal/api/web/download/` 是唯一前端，通过 `//go:embed web/*` 嵌入二进制，零构建、无前端依赖，共八个文件：
+`internal/api/web/download/` 是唯一前端，通过 `//go:embed web/*` 嵌入二进制，零构建、无前端依赖，固定为八个文件：
 
 - `index.html`：外壳（顶栏、六个标签与六个 `section.view`）
-- `app.js`：路由与视图注册、i18n、明暗主题、下载视图、SSE、认证
+- `app.js`：路由与视图生命周期、单一 `I18N` 字典、明暗主题、下载视图、SSE、认证与共享原语
 - `overview.js` / `data.js` / `schedules.js` / `logs.js` / `config.js`：各视图模块
-- `styles.css`：CSS 变量 token（浅/深两套）与组件原语
+- `styles.css`：CSS 变量 token（`:root` 与 `html[data-resolved="dark"]` 两套）与组件样式
 
 路由是真实路径：`/` 总览、`/tasks` 下载、`/data` 数据、`/schedules` 计划、`/logs` 日志、`/system` 系统。`server.go` 把六条路径都交给 `handleWeb`，前端按 `location.pathname` 挂载视图。
 
-模块通过 `window.TMD` 协作：`TMD.views.register` 注册视图，`TMD.on('tasks'|'schedules')` 订阅事件，`TMD.t` 取文案，`TMD.api` 发请求。静态文案写在 HTML 的 `data-i18n` 属性里，动态文案走 `I18N` 字典（zh-CN / en）。语言存于 `localStorage.tmd.lang`，主题取 `light|auto|dark` 存于 `localStorage.tmd.theme`，由 `<head>` 内联脚本在首帧前写入 `data-theme` / `data-resolved`。认证启用时（`api_key` 非空）登录换取 JWT，401 先尝试 refresh，SSE 用 `?token=`。
+视图通过 `TMD.views.register(id, { mount })` 注册生命周期钩子：`mount` 返回 `{ refresh, onShow, onHide, canLeave, destroy }`，`activateView` 在切换视图、语言变更或停机时调度 `onHide` / `onShow` / 懒重挂载以释放轮询和 SSE。模块通过 `window.TMD` 协作：`TMD.t` 与 `TMD.i18n.add` 管理双语文案（`zh-CN` / `en` 键集合完全对等），`TMD.api`（含 `get`/`post`/`put`/`patch`/`del`/`upload`/`fetchBlob`）复用超时控制与 401 续期，`TMD.bindPager` / `TMD.bindDialog` / `TMD.errToast` / `TMD.setBusy` 与任务展示操作（`statusPill` / `progressOf` / `shortId` / `shortTarget` / `cancelTask` / `retryTask`）由壳层统一提供。语言存于 `localStorage.tmd.lang`，主题取 `light|auto|dark` 存于 `localStorage.tmd.theme`，由 `<head>` 内联脚本在首帧前写入 `data-theme` / `data-resolved`。
 
 ### Bot 命令层
 
-四个可交互平台（Telegram / Discord / Feishu / WeChat）共用一层命令实现，平台包只保留网络与会话细节：
+`internal/bot` 通过 `bot.Runtime` 接口（由 `internal/api/bot_runtime.go` 实现并注入）访问任务与系统控制面，所有 `internal/bot` 及平台子包（`telegram` / `discord` / `feishu` / `wechat` / `gotify` / `pushover`）均不导入 `internal/api`：
 
-- `internal/bot/commands.go`：`ParseDownloadCommand` 解析 `/dl`（类型词 user/list/foll|following、列表 ID 校验、`key=value` 选项），并集中保存所有命令回复文案；`KindFromString` 与 `NewDownloadRequest` 供 Discord 的结构化选项复用。
-- `internal/bot/tracker.go`：`TaskTracker` 按会话记录已提交任务，任务进入终态（完成/失败/取消）时 `Drain` 一次取出并清理；完成/失败发通知，取消只清理。`NotifyIfTerminal` 在登记归属后复查任务状态，补上「终态事件早于归属登记」的窗口。替代各平台原先各自维护的三层 map。
-- `internal/api/bot_commands.go`：`NewBotDownloadTask` / `StartBotDownload` 负责按 kind 建任务并入队，`FormatTaskStatus` / `FormatTaskList` / `FormatCancelMessage` / `FormatTaskStats` 负责文本渲染（`markdown` 参数控制是否用反引号包裹 ID）。
-- 平台包只做三件事：把平台事件转成命令字符串、调用共享函数、用平台 API 发回文本；`/stats` 等新命令因此只需在各平台分发处加一个 case。
+- `internal/bot/runtime.go` / `commands.go` / `format.go`：`Runtime` 接口、`ParseDownloadCommand`、统一文本渲染与命令回复文案；`KindFromString` 与 `NewDownloadRequest` 供 Discord 结构化选项复用。
+- `internal/bot/core.go` / `interactive.go` / `push.go` / `tracker.go`：`InteractiveCore` 与 `PushCore` 封装命令授权、频率限制、去重与生命周期，`TaskTracker` 按会话跟踪任务并在终态一次性 `Drain` 通知。
+- 平台子包仅保留网络协议、Webhook 验签和消息收发。
 
-### 运行测试
+### 测试与架构防回归守卫
 
-项目包含 **101 个测试文件**、1200 个测试函数（含 fuzz 目标），覆盖核心业务逻辑；HTTP 处理器契约测试集中在 `internal/api/contract_gaps_test.go`（日志、Cookie、配置、数据库子资源）：
+测试按包同目录共置（`internal/database`、`internal/downloading` 等），HTTP 处理器契约测试集中在 `internal/api/contract_gaps_test.go`。架构与前端约束由以下自动化测试强制执行：
+
+- `internal/arch_test.go`：`TestArchitecturePackageBoundaries` 验证非测试包不导入 `"testing"`、不存在独立 `internal/database/test` 目录及各层禁止的跨包导入；`TestNoRawSQLOutsideDatabase` 通过 AST 校验非 `internal/database` 生产代码不直接调用 `db`/`tx` SQL 方法。
+- `internal/api/frontend_invariants_test.go`：`TestWebFrontendFileSet` 锁定八文件集合；`TestWebFrontendCSSTokens` 校验明暗主题 token 对齐、零未定义 CSS 变量及主题块外零硬编码颜色；`TestWebFrontendI18nParity` 校验 `node --check` 语法与 `zh-CN`/`en` 字典键全量对等及 HTML `data-i18n*` 完整性。
 
 ```bash
-# 运行所有测试（含竞态检测）
-go test -race ./...
+# 运行完整测试（含竞态检测）
+go test -race -count=1 ./...
 
-# 运行特定包的测试
-go test -v ./internal/downloading/
-go test -v ./internal/api/
-go test -v ./internal/database/
-go test -v ./internal/service/
+# 运行架构边界与前端不变量测试
+go test -v ./internal -run TestArchitecture
+go test -v ./internal/api -run TestWebFrontend
 
-# 运行单个测试函数
-go test -v -run TestFunctionName ./internal/package/
-
-# 生成覆盖率报告
-go test -race -covermode atomic -coverprofile=covprofile ./...
-go tool cover -html=covprofile -o coverage.html
+# JS 语法检查
+node --check internal/api/web/download/*.js
 ```
 
 ### 静态检查
@@ -321,30 +316,10 @@ deadcode -test ./...         # go install golang.org/x/tools/cmd/deadcode@latest
 
 ### CI/CD 流程
 
-项目配置了两个独立的 GitHub Actions 工作流：
+项目配置了两个 GitHub Actions 工作流（`.github/workflows/`）：
 
-```yaml
-go.yml（Go Release）:
-  触发条件:
-    - 创建版本标签 (v*)；仅改 *.md 或 doc/ 的提交不触发
-
-  执行步骤:
-    1. verify：go test -race -count=1 ./... 与 go vet ./...（release-build 依赖 verify）
-    2. 6 平台交叉构建 (Windows / Linux / macOS × amd64 / arm64)
-    3. 生成 checksums.txt
-    4. 自动创建 GitHub Release 并上传二进制
-
-docker.yml（Docker Publish）:
-  触发条件:
-    - 创建版本标签 (v*)
-    - workflow_dispatch（手动触发）
-
-  执行步骤:
-    1. 多平台镜像构建 (linux/amd64 + linux/arm64)
-    2. 推送 GHCR (ghcr.io) + Docker Hub
-```
-
-go.yml 含 verify job（`go test -race`、`go vet`），release-build 依赖它通过；docker.yml 只构建并推送镜像。两个工作流均未接入 Coveralls。
+- **`ci.yml`**：在 `push`（`master` 分支）和 `pull_request` 时运行 `go build ./...`、`go vet ./...`、`go test -race -count=1 ./...`、`staticcheck ./...`、`deadcode -test ./...` 与 `node --check internal/api/web/download/*.js`。
+- **`release.yml`**：在推送 `v*` 标签或手动触发（`workflow_dispatch`）时运行 `verify`（Go 版本一致性检查、`go test -race -count=1 ./...`、`go vet ./...`、`node --check`），随后执行 6 平台（Windows / Linux / macOS × amd64 / arm64）交叉构建、多架构 Docker 镜像（`linux/amd64` + `linux/arm64`）发布至 GHCR 与 Docker Hub，并生成校验和与 GitHub Release。
 
 ### 独立工具
 

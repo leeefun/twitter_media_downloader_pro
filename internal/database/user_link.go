@@ -1,6 +1,7 @@
 package database
 
 import (
+	"database/sql"
 	"fmt"
 
 	"github.com/jmoiron/sqlx"
@@ -71,13 +72,18 @@ func GetUserLinkById(db *sqlx.DB, id int32) (*UserLink, error) {
 	return handleGetResultWithContext(res, err, "failed to get user link %d: %w", id)
 }
 
-func DelUserLink(db *sqlx.DB, id int32) error {
-	stmt := `DELETE FROM user_links WHERE id=?`
-	_, err := db.Exec(stmt, id)
-	if err != nil {
+// DelUserLinkWithTx 在指定执行器（DB 或事务）上删除指定 user_links 记录。
+func DelUserLinkWithTx(execer interface {
+	Exec(query string, args ...interface{}) (sql.Result, error)
+}, id int32) error {
+	if _, err := execer.Exec(`DELETE FROM user_links WHERE id=?`, id); err != nil {
 		return fmt.Errorf("failed to delete user link %d: %w", id, err)
 	}
 	return nil
+}
+
+func DelUserLink(db *sqlx.DB, id int32) error {
+	return DelUserLinkWithTx(db, id)
 }
 
 func GetUserLinksByLstEntityId(queryer interface {

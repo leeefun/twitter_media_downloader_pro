@@ -529,7 +529,7 @@ func TestBatchDownloadTweet_Empty(t *testing.T) {
 	ctx := context.Background()
 
 	// Test with empty input
-	result := BatchDownloadTweet(ctx, nil, false, nil, nil, RuntimeOptions{}, nil)
+	result := BatchDownloadTweet(ctx, false, nil, nil, RuntimeOptions{}, nil)
 
 	if result != nil {
 		t.Errorf("BatchDownloadTweet() with empty input = %v, want nil", result)
@@ -553,7 +553,7 @@ func TestBatchDownloadTweet_ReportsFailedTweet(t *testing.T) {
 		},
 	}
 
-	result := BatchDownloadTweet(ctx, nil, false, nil, nil, RuntimeOptions{}, func(pt PackagedTweet, failed bool) {
+	result := BatchDownloadTweet(ctx, false, nil, nil, RuntimeOptions{}, func(pt PackagedTweet, failed bool) {
 		called = true
 		gotFailed = failed
 		tweet := pt.GetTweet()
@@ -600,7 +600,6 @@ func TestBatchDownloadTweet_WorkerPanicDoesNotDeadlock(t *testing.T) {
 	go func() {
 		done <- BatchDownloadTweet(
 			context.Background(),
-			nil,
 			true,
 			panicTweetDownloader{},
 			nil,
@@ -801,7 +800,6 @@ func TestBatchDownloadTweet_404DoesNotReturnFailedTweet(t *testing.T) {
 	var gotFailed bool
 	failedTweets := BatchDownloadTweet(
 		context.Background(),
-		nil,
 		true,
 		&mockTweetDownloader{results: map[string]mockTweetDownloadResult{
 			"https://example.com/404.jpg": {

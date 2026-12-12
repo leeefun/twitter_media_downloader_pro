@@ -10,3 +10,6 @@ var ErrUserLinkNotFound = errors.New("user link not found")
 
 // ErrLstNotFound 表示 UPDATE 目标 lsts 行已不存在。
 var ErrLstNotFound = errors.New("list not found")
+
+// ErrUserNotFound 标记"用户不存在"错误，供调用方用 errors.Is 判断。
+var ErrUserNotFound = errors.New("user not found")

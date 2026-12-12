@@ -3,17 +3,14 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
-
-	"github.com/unkmonster/tmd/internal/config"
-	"github.com/unkmonster/tmd/internal/utils"
 )
 
 const (
@@ -22,111 +19,6 @@ const (
 	batchTaskMaxIDs           = 100
 )
 
-// DownloadContextResponse 下载页首屏就绪状态聚合。
-// 未认证时只暴露布尔与版本，认证后才附带队列、并发与任务统计。
-type DownloadContextResponse struct {
-	Version                  string               `json:"version"`
-	AuthEnabled              bool                 `json:"auth_enabled"`
-	Authenticated            bool                 `json:"authenticated"`
-	APIKeyConfigured         bool                 `json:"api_key_configured"`
-	CookieConfigured         bool                 `json:"cookie_configured"`
-	AdditionalCookieAccounts int                  `json:"additional_cookie_accounts"`
-	ServerShuttingDown       bool                 `json:"server_shutting_down"`
-	Queue                    *QueueStatusResponse `json:"queue,omitempty"`
-	MaxDownloadRoutine       int                  `json:"max_download_routine,omitempty"`
-	MaxUserFetchConcurrent   int                  `json:"max_user_fetch_concurrent,omitempty"`
-	MaxFileNameLen           int                  `json:"max_file_name_len,omitempty"`
-	DBReady                  bool                 `json:"db_ready,omitempty"`
-	TaskStats                *TaskStatsResponse   `json:"task_stats,omitempty"`
-}
-
-// handleDownloadContext 聚合下载页首屏需要的状态，避免前端依赖多个请求与 401 推断。
-func (s *Server) handleDownloadContext(w http.ResponseWriter, r *http.Request) {
-	s.configMu.RLock()
-	apiKey := s.config.APIKey
-	cookieConfigured := s.config.Cookie.AuthToken != ""
-	maxDownloadRoutine := s.config.MaxDownloadRoutine
-	maxUserFetchConcurrent := s.config.MaxUserFetchConcurrent
-	maxFileNameLen := s.config.MaxFileNameLen
-	s.configMu.RUnlock()
-
-	token := extractBearerToken(r)
-	if token == "" {
-		token = r.URL.Query().Get("token")
-	}
-
-	resp := DownloadContextResponse{
-		Version:          buildVersion(),
-		AuthEnabled:      apiKey != "",
-		APIKeyConfigured: apiKey != "",
-		CookieConfigured: cookieConfigured,
-	}
-
-	switch {
-	case apiKey == "":
-		resp.Authenticated = true
-	case token == apiKey:
-		resp.Authenticated = true
-	default:
-		if token != "" {
-			if jwtToken, err := validateSessionToken(token, apiKey); err == nil && jwtToken != nil && jwtToken.Valid {
-				resp.Authenticated = true
-			}
-		}
-	}
-
-	s.lifecycleMu.Lock()
-	resp.ServerShuttingDown = s.shuttingDown
-	s.lifecycleMu.Unlock()
-
-	if !resp.Authenticated {
-		s.writeJSON(w, http.StatusOK, NewSuccessResponse(resp))
-		return
-	}
-
-	if cookies, err := config.ReadAdditionalCookies(s.additionalCookiesPath()); err == nil {
-		resp.AdditionalCookieAccounts = len(cookies)
-	}
-
-	if s.downloadQueue != nil {
-		pending, active, detached := s.downloadQueue.Status()
-		resp.Queue = &QueueStatusResponse{
-			QueueDepth:   pending + active + detached,
-			ActiveJobs:   active,
-			PendingJobs:  pending,
-			DetachedJobs: detached,
-		}
-	}
-
-	if maxDownloadRoutine == 0 {
-		maxDownloadRoutine = config.DefaultMaxDownloadRoutine()
-	}
-	if maxUserFetchConcurrent == 0 {
-		maxUserFetchConcurrent = config.DefaultMaxUserFetchConcurrent()
-	}
-	if maxFileNameLen == 0 {
-		maxFileNameLen = utils.DefaultMaxFileNameLen
-	}
-	resp.MaxDownloadRoutine = maxDownloadRoutine
-	resp.MaxUserFetchConcurrent = maxUserFetchConcurrent
-	resp.MaxFileNameLen = maxFileNameLen
-
-	if s.db != nil {
-		resp.DBReady = s.db.Ping() == nil
-	}
-
-	if s.taskManager != nil {
-		stats := s.taskManager.GetTaskStats()
-		resp.TaskStats = &stats
-	}
-
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(resp))
-}
-
-func (s *Server) additionalCookiesPath() string {
-	return filepath.Join(s.appRootPath, "additional_cookies.yaml")
-}
-
 // TasksQueryResponse 服务端过滤分页后的任务列表。
 type TasksQueryResponse struct {
 	Items      []*Task `json:"items"`
@@ -134,6 +26,135 @@ type TasksQueryResponse struct {
 	Page       int     `json:"page"`
 	PageSize   int     `json:"pageSize"`
 	TotalPages int     `json:"totalPages"`
+}
+
+// BatchTaskRequest 批量任务操作请求。
+type BatchTaskRequest struct {
+	TaskIDs []string `json:"task_ids"`
+}
+
+// BatchTaskItemResult 单条任务的操作结果。
+type BatchTaskItemResult struct {
+	TaskID    string `json:"task_id"`
+	OK        bool   `json:"ok"`
+	Code      string `json:"code,omitempty"`
+	NewTaskID string `json:"new_task_id,omitempty"`
+}
+
+// BatchTaskResponse 批量任务操作响应。
+type BatchTaskResponse struct {
+	Succeeded int                   `json:"succeeded"`
+	Failed    int                   `json:"failed"`
+	Results   []BatchTaskItemResult `json:"results"`
+}
+
+func (s *Server) handleTasks(w http.ResponseWriter, _ *http.Request) {
+	tasks := s.taskManager.GetAllTasks()
+	s.writeJSON(w, http.StatusOK, NewSuccessResponse(TaskListResponse{
+		Tasks: tasks,
+	}))
+}
+
+func (s *Server) handleTaskStats(w http.ResponseWriter, _ *http.Request) {
+	stats := s.taskManager.GetTaskStats()
+	s.writeJSON(w, http.StatusOK, NewSuccessResponse(stats))
+}
+
+func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("task_id")
+
+	task, ok := s.taskManager.GetTask(taskID)
+	if !ok {
+		s.writeError(w, http.StatusNotFound, "Task not found")
+		return
+	}
+
+	s.writeJSON(w, http.StatusOK, NewSuccessResponse(task))
+}
+
+func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("task_id")
+
+	switch s.taskManager.CancelTask(taskID) {
+	case CancelTaskResultCancelled:
+		s.downloadQueue.Wakeup()
+		s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
+			"message": "Task cancelled",
+		}))
+	case CancelTaskResultNotFound:
+		s.writeError(w, http.StatusNotFound, "Task not found")
+	case CancelTaskResultNotCancellable:
+		s.writeError(w, http.StatusConflict, "Task cannot be cancelled (not in queued or running status)")
+	default:
+		s.writeError(w, http.StatusInternalServerError, "Failed to cancel task")
+	}
+}
+
+func (s *Server) handleCancelQueuedTasks(w http.ResponseWriter, _ *http.Request) {
+	count := s.taskManager.CancelQueuedTasks()
+	if count > 0 {
+		s.downloadQueue.Wakeup()
+	}
+	s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
+		"message":         fmt.Sprintf("%d queued task(s) cancelled", count),
+		"cancelled_count": count,
+	}))
+}
+
+func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("task_id")
+
+	switch s.taskManager.DeleteTask(taskID) {
+	case DeleteTaskResultDeleted:
+		s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
+			"message": "Task deleted",
+		}))
+	case DeleteTaskResultNotFound:
+		s.writeError(w, http.StatusNotFound, "Task not found")
+	case DeleteTaskResultNotDeletable:
+		s.writeError(w, http.StatusConflict, "Task cannot be deleted (not in a terminal status)")
+	default:
+		s.writeError(w, http.StatusInternalServerError, "Failed to delete task")
+	}
+}
+
+func (s *Server) handleRetryTask(w http.ResponseWriter, r *http.Request) {
+	taskID := r.PathValue("task_id")
+
+	newTaskID, code := s.retryTask(taskID)
+	if code != "" {
+		s.writeRetryTaskError(w, code)
+		return
+	}
+
+	status := TaskStatusQueued
+	if task, ok := s.taskManager.GetTask(newTaskID); ok {
+		status = task.Status
+	}
+	s.writeJSON(w, http.StatusAccepted, NewSuccessResponse(map[string]interface{}{
+		"message":     "Task retried",
+		"task_id":     newTaskID,
+		"status":      status,
+		"original_id": taskID,
+	}))
+}
+
+// writeRetryTaskError 把 retryTask 的失败码映射为 HTTP 状态与错误文案。
+func (s *Server) writeRetryTaskError(w http.ResponseWriter, code string) {
+	switch code {
+	case "not_found":
+		s.writeError(w, http.StatusNotFound, "Task not found")
+	case "not_retryable":
+		s.writeError(w, http.StatusConflict, "Task cannot be retried (not in failed or cancelled status)")
+	case "not_retryable_upload":
+		s.writeError(w, http.StatusConflict, "Uploaded task cannot be retried (uploaded files are no longer available)")
+	case "invalid_task":
+		s.writeError(w, http.StatusBadRequest, "Invalid task type")
+	case "queue_closed":
+		s.writeError(w, http.StatusServiceUnavailable, "Task rejected during shutdown")
+	default:
+		s.writeError(w, http.StatusInternalServerError, "Failed to retry task")
+	}
 }
 
 // handleTasksQuery 提供任务列表的服务端过滤、搜索、排序与分页。
@@ -387,26 +408,6 @@ func taskMatchesKeyword(task *Task, keyword string) bool {
 	return strings.Contains(strings.ToLower(string(encoded)), keyword)
 }
 
-// BatchTaskRequest 批量任务操作请求。
-type BatchTaskRequest struct {
-	TaskIDs []string `json:"task_ids"`
-}
-
-// BatchTaskItemResult 单条任务的操作结果。
-type BatchTaskItemResult struct {
-	TaskID    string `json:"task_id"`
-	OK        bool   `json:"ok"`
-	Code      string `json:"code,omitempty"`
-	NewTaskID string `json:"new_task_id,omitempty"`
-}
-
-// BatchTaskResponse 批量任务操作响应。
-type BatchTaskResponse struct {
-	Succeeded int                   `json:"succeeded"`
-	Failed    int                   `json:"failed"`
-	Results   []BatchTaskItemResult `json:"results"`
-}
-
 // handleBatchTask 对一批任务执行 cancel/retry/delete，逐条返回结果。
 func (s *Server) handleBatchTask(w http.ResponseWriter, r *http.Request) {
 	// 路由以静态路径注册（避免与 /tasks/{task_id}/... 的模式冲突），动作从路径尾段取。
@@ -419,12 +420,7 @@ func (s *Server) handleBatchTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req BatchTaskRequest
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "tasks", false, &req) {
 		return
 	}
 	if len(req.TaskIDs) == 0 {

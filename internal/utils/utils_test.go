@@ -648,7 +648,9 @@ func TestHeap(t *testing.T) {
 		assert.Equal(t, len(wants), heap.Size())
 
 		for _, want := range wants {
-			assert.Equal(t, want, heap.Pop())
+			got, ok := heap.TryPop()
+			require.True(t, ok)
+			assert.Equal(t, want, got)
 		}
 
 		assert.True(t, heap.Empty())
@@ -664,15 +666,14 @@ func TestHeap(t *testing.T) {
 		}
 
 		for _, want := range wants {
-			assert.Equal(t, want, heap.Pop())
+			got, ok := heap.TryPop()
+			require.True(t, ok)
+			assert.Equal(t, want, got)
 		}
 	})
 
 	t.Run("空堆操作", func(t *testing.T) {
 		heap := NewHeap(func(a, b int) bool { return a < b })
-
-		assert.Panics(t, func() { heap.Peek() })
-		assert.Panics(t, func() { heap.Pop() })
 
 		value, ok := heap.TryPeek()
 		assert.False(t, ok)
@@ -725,9 +726,11 @@ func TestHeap(t *testing.T) {
 		assert.Equal(t, numGoroutines*numPushes, heap.Size())
 
 		// 验证堆的性质
-		prev := heap.Pop()
+		prev, ok := heap.TryPop()
+		require.True(t, ok)
 		for !heap.Empty() {
-			curr := heap.Pop()
+			curr, ok := heap.TryPop()
+			require.True(t, ok)
 			assert.LessOrEqual(t, prev, curr)
 			prev = curr
 		}
@@ -743,7 +746,9 @@ func TestHeap(t *testing.T) {
 		}
 
 		for _, want := range wants {
-			assert.Equal(t, want, heap.Pop())
+			got, ok := heap.TryPop()
+			require.True(t, ok)
+			assert.Equal(t, want, got)
 		}
 	})
 
@@ -752,8 +757,12 @@ func TestHeap(t *testing.T) {
 		heap.Push(42)
 
 		assert.Equal(t, 1, heap.Size())
-		assert.Equal(t, 42, heap.Peek())
-		assert.Equal(t, 42, heap.Pop())
+		peeked, ok := heap.TryPeek()
+		require.True(t, ok)
+		assert.Equal(t, 42, peeked)
+		popped, ok := heap.TryPop()
+		require.True(t, ok)
+		assert.Equal(t, 42, popped)
 		assert.True(t, heap.Empty())
 	})
 }
@@ -1247,46 +1256,6 @@ func TestTimeRange(t *testing.T) {
 	})
 }
 
-// ==================== Windows 控制台测试 ====================
-
-func TestSetConsoleTitle(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows专用测试")
-	}
-
-	err := SetConsoleTitle("hello")
-	if err != nil {
-		t.Skip("无法设置控制台标题，可能需要Windows终端")
-	}
-
-	title, err := GetConsoleTitle()
-	if err != nil {
-		t.Skip("无法获取控制台标题")
-	}
-
-	// 标题可能被截断或有其他限制
-	assert.Contains(t, title, "hello")
-}
-
-func TestGetConsoleTitle_NonWindows(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("非Windows测试")
-	}
-
-	title, err := GetConsoleTitle()
-	assert.NoError(t, err)
-	assert.Empty(t, title)
-}
-
-func TestSetConsoleTitle_NonWindows(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("非Windows测试")
-	}
-
-	err := SetConsoleTitle("test")
-	assert.NoError(t, err)
-}
-
 // ==================== 性能测试 ====================
 
 func BenchmarkUniquePath(b *testing.B) {
@@ -1336,7 +1305,7 @@ func BenchmarkHeapPop(b *testing.B) {
 			}
 			b.StartTimer()
 		}
-		heap.Pop()
+		heap.TryPop()
 	}
 }
 

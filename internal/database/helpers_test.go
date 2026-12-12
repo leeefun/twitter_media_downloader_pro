@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,6 +33,10 @@ func TestHandleGetResultWithContext_NoRows(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Nil(t, result)
+
+	wrappedResult, wrappedErr := handleGetResultWithContext(&TestStruct{}, fmt.Errorf("wrapped: %w", sql.ErrNoRows), "get failed: %w")
+	assert.NoError(t, wrappedErr)
+	assert.Nil(t, wrappedResult)
 }
 
 func TestHandleGetResultWithContext_OtherError(t *testing.T) {

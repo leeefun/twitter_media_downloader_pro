@@ -1,6 +1,7 @@
 package twitter
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -291,5 +292,23 @@ func TestGetUrlsFromMediaKeepsLegacyVideoVariantForCompatibility(t *testing.T) {
 	}
 	if legacyURLs[1] != urls[1] {
 		t.Fatalf("photo legacy URL = %q, want %q", legacyURLs[1], urls[1])
+	}
+}
+
+func TestMakeUrlMarshalsVariablesCleanly(t *testing.T) {
+	u := makeUrl(&userByScreenName{screenName: `alice"test`})
+	if len(u) == 0 {
+		t.Fatal("makeUrl returned empty URL")
+	}
+	if got := (&userMedia{}).Path(); got != UserMediaPath() {
+		t.Fatalf("userMedia.Path() = %q, want %q", got, UserMediaPath())
+	}
+}
+
+func TestParseListWrapsErrResourceUnavailable(t *testing.T) {
+	missing := gjson.Parse(`{}`).Get("data.list")
+	_, err := parseList(&missing)
+	if !errors.Is(err, ErrResourceUnavailable) {
+		t.Fatalf("parseList(missing) error = %v, want errors.Is(_, ErrResourceUnavailable)", err)
 	}
 }

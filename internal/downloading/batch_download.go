@@ -23,17 +23,6 @@ import (
 	"github.com/unkmonster/tmd/internal/utils"
 )
 
-func clientAccountForLog(cli *resty.Client) string {
-	if cli == nil {
-		return "unknown"
-	}
-	name := strings.TrimSpace(twitter.GetClientScreenName(cli))
-	if name == "" {
-		return "unknown"
-	}
-	return "@" + strings.TrimPrefix(name, "@")
-}
-
 func isRetryableUserFetchError(err error) bool {
 	return twitter.IsRetryableAPIError(err)
 }
@@ -78,7 +67,6 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 	syncState := newBatchSyncState()
 
 	symlinkWarnCount := 0
-	symlinkWarnMu := sync.Mutex{}
 
 	panicHandler := func() {
 		if r := recover(); r != nil {
@@ -163,12 +151,10 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 				}
 				for _, linkd := range linkds {
 					if err = updateUserLink(linkd, db, upath); err != nil {
-						symlinkWarnMu.Lock()
 						symlinkWarnCount++
 						if symlinkWarnCount == 1 {
 							log.Warnf("[batch] Symlink update failed user=%q error=%q", user.Title(), err.Error())
 						}
-						symlinkWarnMu.Unlock()
 					}
 					syncState.markListUser(int(linkd.ParentLstEntityId), user.Id)
 				}
@@ -211,26 +197,11 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 			curlink.ParentLstEntityId = int32(leid)
 			curlink.UserId = user.Id
 
-			linkpath, err := curlink.Path(db)
-			if err == nil {
-				linkDir := filepath.Dir(linkpath)
-				if mkdirErr := os.MkdirAll(linkDir, 0755); mkdirErr == nil {
-					// ensureUserSymlink 在目标已存在时会校验并替换陈旧链接，
-					// 避免“链接指向旧目录但数据库记录假装成功”。
-					if err = ensureUserSymlink(upath, linkpath); err == nil {
-						err = database.CreateUserLink(db, curlink)
-					}
-				} else {
-					err = mkdirErr
-				}
-			}
-			if err != nil {
-				symlinkWarnMu.Lock()
+			if err := linkUserInList(db, curlink, upath); err != nil {
 				symlinkWarnCount++
 				if symlinkWarnCount == 1 {
 					log.Warnf("[batch] Symlink create failed user=%q error=%q", user.Title(), err.Error())
 				}
-				symlinkWarnMu.Unlock()
 			}
 		}
 	}()
@@ -325,7 +296,7 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 		}
 
 		if len(tweets) == 0 {
-			if err := database.UpdateUserEntityMediCount(db, eid, user.MediaCount); err != nil {
+			if err := database.UpdateUserEntityMediaCount(db, eid, user.MediaCount); err != nil {
 				log.Errorf("[batch] Media count update failed entity=%q error=%q", entityName, err.Error())
 			}
 			markUserDone(user.ScreenName)
@@ -356,6 +327,7 @@ func BatchUserDownload(ctx context.Context, client *resty.Client, db *sqlx.DB, u
 		cancel:         cancel,
 		downloader:     dwn,
 		fileWriter:     fileWriter,
+		pathResolver:   utils.NewUniquePathResolver(),
 		maxFileNameLen: opts.normalizedMaxFileNameLen(),
 	}
 	if progress != nil {
@@ -490,4 +462,19 @@ func popNextBatchEntity(
 
 	next, ok = userEntityHeap.TryPop()
 	return next, depth, ok
+}
+
+func linkUserInList(db *sqlx.DB, curlink *database.UserLink, upath string) error {
+	linkpath, err := curlink.Path(db)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(linkpath), 0755); err != nil {
+		return err
+	}
+	// ensureUserSymlink 在目标已存在时会校验并替换陈旧链接，避免链接与库记录不一致。
+	if err := ensureUserSymlink(upath, linkpath); err != nil {
+		return err
+	}
+	return database.CreateUserLink(db, curlink)
 }

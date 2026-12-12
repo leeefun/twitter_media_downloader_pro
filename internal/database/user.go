@@ -11,11 +11,8 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// ErrUserNotFound 标记"用户不存在"错误，供调用方用 errors.Is 判断。
-var ErrUserNotFound = errors.New("user not found")
-
 func CreateUser(db *sqlx.DB, usr *User) error {
-	stmt := `INSERT INTO Users(id, screen_name, name, protected, friends_count, is_accessible) VALUES(:id, :screen_name, :name, :protected, :friends_count, :is_accessible)`
+	stmt := `INSERT INTO users(id, screen_name, name, protected, friends_count, is_accessible) VALUES(:id, :screen_name, :name, :protected, :friends_count, :is_accessible)`
 	_, err := db.NamedExec(stmt, usr)
 	if err != nil {
 		return fmt.Errorf("failed to create user %d (%s): %w", usr.Id, usr.ScreenName, err)
@@ -224,4 +221,26 @@ func DelUser(db *sqlx.DB, uid uint64) error {
 		}
 		return nil
 	})
+}
+
+// UserCascadeCount 记录删除用户前统计的关联行数量。
+type UserCascadeCount struct {
+	LinkCount   int `json:"user_links"`
+	EntityCount int `json:"user_entities"`
+	NameCount   int `json:"previous_names"`
+}
+
+// CountUserCascade 统计指定用户的关联链接、实体与历史改名记录数。
+func CountUserCascade(db *sqlx.DB, uid uint64) (UserCascadeCount, error) {
+	var counts UserCascadeCount
+	if err := db.Get(&counts.LinkCount, "SELECT COUNT(*) FROM user_links WHERE user_id = ?", uid); err != nil {
+		return UserCascadeCount{}, fmt.Errorf("count user links for user %d: %w", uid, err)
+	}
+	if err := db.Get(&counts.EntityCount, "SELECT COUNT(*) FROM user_entities WHERE user_id = ?", uid); err != nil {
+		return UserCascadeCount{}, fmt.Errorf("count user entities for user %d: %w", uid, err)
+	}
+	if err := db.Get(&counts.NameCount, "SELECT COUNT(*) FROM user_previous_names WHERE user_id = ?", uid); err != nil {
+		return UserCascadeCount{}, fmt.Errorf("count user previous names for user %d: %w", uid, err)
+	}
+	return counts, nil
 }

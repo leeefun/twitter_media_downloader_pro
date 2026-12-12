@@ -230,3 +230,58 @@ func TestExecutePanicRecordsFailureWithoutEscaping(t *testing.T) {
 		t.Fatalf("RunCount=%d ConsecutiveFailures=%d, want 1/1", status.RunCount, status.ConsecutiveFailures)
 	}
 }
+
+func TestReloadPreservesStatusAndAllowsFutureStart(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "schedules.yaml")
+	writeConfig := func(name string) {
+		content := fmt.Sprintf("schedules:\n"+
+			"  - id: keep-me\n"+
+			"    type: user\n"+
+			"    target: alice\n"+
+			"    name: %s\n"+
+			"    schedule: \"interval:1h\"\n"+
+			"    enabled: true\n", name)
+		if err := os.WriteFile(configPath, []byte(content), 0600); err != nil {
+			t.Fatalf("write config: %v", err)
+		}
+	}
+
+	writeConfig("Initial")
+	sc, err := New(configPath, func(ScheduleEntry) (string, error) {
+		return "task-1", nil
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer sc.Stop()
+
+	sc.Start()
+	if _, err := sc.TriggerByID("keep-me"); err != nil {
+		t.Fatalf("TriggerByID: %v", err)
+	}
+
+	writeConfig("Updated")
+	if err := sc.Reload(); err != nil {
+		t.Fatalf("Reload: %v", err)
+	}
+
+	statuses := sc.GetStatuses()
+	if len(statuses) != 1 {
+		t.Fatalf("statuses len = %d, want 1", len(statuses))
+	}
+	if statuses[0].RunCount != 1 || statuses[0].LastTaskID != "task-1" || statuses[0].LastRunAt == nil {
+		t.Fatalf("expected runtime status to be preserved across Reload, got %+v", statuses[0])
+	}
+	if statuses[0].Entry.Name != "Updated" {
+		t.Fatalf("Entry.Name = %q, want Updated", statuses[0].Entry.Name)
+	}
+
+	// Reload stops and restarts internally; stopRequested must stay false so explicit Stop -> Reload/lifecycle works cleanly.
+	sc.mu.Lock()
+	stopRequested := sc.stopRequested
+	sc.mu.Unlock()
+	if stopRequested {
+		t.Fatal("Reload must not leave stopRequested=true")
+	}
+}

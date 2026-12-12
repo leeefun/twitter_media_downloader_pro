@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	log "github.com/sirupsen/logrus"
 	"github.com/unkmonster/tmd/internal/logging"
+	"github.com/unkmonster/tmd/internal/utils"
 )
 
 const (
@@ -190,11 +190,8 @@ func truncateStoredLine(line string) string {
 		return line
 	}
 
-	end := maxStoredLineBytes - len(truncatedLineSuffix)
-	for end > 0 && !utf8.RuneStart(line[end]) {
-		end--
-	}
-	return strings.TrimRight(line[:end], " \t\r\n") + truncatedLineSuffix
+	truncated := utils.TruncateUTF8(line, maxStoredLineBytes-len(truncatedLineSuffix))
+	return strings.TrimRight(truncated, " \t\r\n") + truncatedLineSuffix
 }
 
 // Snapshot returns an oldest-to-newest copy of the retained lines.

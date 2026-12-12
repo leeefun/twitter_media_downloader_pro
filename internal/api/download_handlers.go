@@ -19,9 +19,7 @@ import (
 	log "github.com/sirupsen/logrus"
 
 	"github.com/unkmonster/tmd/internal/database"
-	"github.com/unkmonster/tmd/internal/downloading"
 	"github.com/unkmonster/tmd/internal/logging"
-	"github.com/unkmonster/tmd/internal/path"
 	"github.com/unkmonster/tmd/internal/service"
 	"github.com/unkmonster/tmd/internal/utils"
 )
@@ -53,16 +51,29 @@ func (s *Server) enqueueTask(task *Task, run func(ctx context.Context, taskID st
 // response on rejection, and callers must return immediately when it is false.
 // Upload variants still build the mapper result directly so they can wrap it
 // with temporary-upload cleanup.
+func (s *Server) writeTaskAdmissionError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrQueueClosed) {
+		s.writeError(w, http.StatusServiceUnavailable, "Task rejected during shutdown")
+	} else {
+		s.writeError(w, http.StatusInternalServerError, "Failed to create task")
+	}
+}
+
 func (s *Server) buildAndEnqueueTask(w http.ResponseWriter, task *Task) bool {
 	if err := s.EnqueueTask(task); err != nil {
-		if errors.Is(err, ErrQueueClosed) {
-			s.writeError(w, http.StatusServiceUnavailable, "Task rejected during shutdown")
-		} else {
-			s.writeError(w, http.StatusInternalServerError, "Failed to create task")
-		}
+		s.writeTaskAdmissionError(w, err)
 		return false
 	}
 	return true
+}
+
+func (s *Server) enqueueHTTPDownloadTask(w http.ResponseWriter, taskType TaskType, data interface{}) (string, TaskStatus, bool) {
+	taskID, status, err := s.createAndEnqueueTask(taskType, data, TaskCreateOptions{})
+	if err != nil {
+		s.writeTaskAdmissionError(w, err)
+		return "", "", false
+	}
+	return taskID, status, true
 }
 
 // EnqueueTask builds and queues a task created outside HTTP handlers, such as
@@ -161,18 +172,13 @@ func (s *Server) handleFollowingMarkRoute(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleUserDownload(w http.ResponseWriter, r *http.Request, screenName string) {
 	var req UserDownloadTaskData
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		log.Debugf("[download] Invalid request body route=user_download error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeOptionalBody(w, r, "user_download", &req) {
 		return
 	}
 	req.ScreenName = screenName
 
-	task := s.taskManager.CreateTask(TaskTypeUserDownload, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeUserDownload, &req)
+	if !ok {
 		return
 	}
 
@@ -191,11 +197,8 @@ func (s *Server) handleUserDownload(w http.ResponseWriter, r *http.Request, scre
 func (s *Server) handleUserProfile(w http.ResponseWriter, _ *http.Request, screenName string) {
 	req := ProfileDownloadTaskData{ScreenName: screenName}
 
-	task := s.taskManager.CreateTask(TaskTypeProfileDownload, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeProfileDownload, &req)
+	if !ok {
 		return
 	}
 
@@ -209,18 +212,13 @@ func (s *Server) handleUserProfile(w http.ResponseWriter, _ *http.Request, scree
 
 func (s *Server) handleUserMark(w http.ResponseWriter, r *http.Request, screenName string) {
 	var req MarkDownloadedTaskData
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		log.Debugf("[download] Invalid request body route=user_mark error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeOptionalBody(w, r, "user_mark", &req) {
 		return
 	}
 	req.ScreenName = screenName
 
-	task := s.taskManager.CreateTask(TaskTypeMarkDownloaded, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeMarkDownloaded, &req)
+	if !ok {
 		return
 	}
 
@@ -235,18 +233,13 @@ func (s *Server) handleUserMark(w http.ResponseWriter, r *http.Request, screenNa
 
 func (s *Server) handleListMark(w http.ResponseWriter, r *http.Request, listID uint64) {
 	var req ListMarkDownloadedTaskData
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		log.Debugf("[download] Invalid request body route=list_mark error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeOptionalBody(w, r, "list_mark", &req) {
 		return
 	}
 	req.ListID = StringUint64(listID)
 
-	task := s.taskManager.CreateTask(TaskTypeMarkDownloaded, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeMarkDownloaded, &req)
+	if !ok {
 		return
 	}
 
@@ -261,18 +254,13 @@ func (s *Server) handleListMark(w http.ResponseWriter, r *http.Request, listID u
 
 func (s *Server) handleFollowingMark(w http.ResponseWriter, r *http.Request, screenName string) {
 	var req FollowingMarkDownloadedTaskData
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		log.Debugf("[download] Invalid request body route=following_mark error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeOptionalBody(w, r, "following_mark", &req) {
 		return
 	}
 	req.ScreenName = screenName
 
-	task := s.taskManager.CreateTask(TaskTypeMarkDownloaded, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeMarkDownloaded, &req)
+	if !ok {
 		return
 	}
 
@@ -287,18 +275,13 @@ func (s *Server) handleFollowingMark(w http.ResponseWriter, r *http.Request, scr
 
 func (s *Server) handleFollowingDownload(w http.ResponseWriter, r *http.Request, screenName string) {
 	var req FollowingDownloadTaskData
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		log.Debugf("[download] Invalid request body route=following_download error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeOptionalBody(w, r, "following_download", &req) {
 		return
 	}
 	req.ScreenName = screenName
 
-	task := s.taskManager.CreateTask(TaskTypeFollowingDownload, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeFollowingDownload, &req)
+	if !ok {
 		return
 	}
 
@@ -357,18 +340,13 @@ func (s *Server) handleListMarkRoute(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListDownload(w http.ResponseWriter, r *http.Request, listID uint64) {
 	var req ListDownloadTaskData
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		log.Debugf("[download] Invalid request body route=list_download error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeOptionalBody(w, r, "list_download", &req) {
 		return
 	}
 	req.ListID = StringUint64(listID)
 
-	task := s.taskManager.CreateTask(TaskTypeListDownload, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeListDownload, &req)
+	if !ok {
 		return
 	}
 
@@ -387,11 +365,8 @@ func (s *Server) handleListDownload(w http.ResponseWriter, r *http.Request, list
 func (s *Server) handleListProfile(w http.ResponseWriter, _ *http.Request, listID uint64) {
 	req := ListProfileTaskData{ListID: StringUint64(listID)}
 
-	task := s.taskManager.CreateTask(TaskTypeListProfile, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeListProfile, &req)
+	if !ok {
 		return
 	}
 
@@ -405,18 +380,12 @@ func (s *Server) handleListProfile(w http.ResponseWriter, _ *http.Request, listI
 
 func (s *Server) handleJsonFileDownload(w http.ResponseWriter, r *http.Request) {
 	if isMultipartRequest(r) {
-		s.handleJsonFileUpload(w, r)
+		s.handleJSONUpload(w, r, "json", TaskTypeJsonFileDownload, "JSON file upload task queued")
 		return
 	}
 
 	var req JsonFileDownloadTaskData
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[download] Invalid request body route=json_file_download error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "download", false, &req) {
 		return
 	}
 	if len(req.Paths) == 0 {
@@ -424,10 +393,8 @@ func (s *Server) handleJsonFileDownload(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	task := s.taskManager.CreateTask(TaskTypeJsonFileDownload, &req)
-	taskID := task.ID
-	status := task.Status
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeJsonFileDownload, &req)
+	if !ok {
 		return
 	}
 
@@ -442,18 +409,12 @@ func (s *Server) handleJsonFileDownload(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleJsonFolderDownload(w http.ResponseWriter, r *http.Request) {
 	if isMultipartRequest(r) {
-		s.handleJsonFolderUpload(w, r)
+		s.handleJSONUpload(w, r, "loongtweet", TaskTypeJsonFolderDownload, "LoongTweet upload task queued")
 		return
 	}
 
 	var req JsonFolderDownloadTaskData
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[download] Invalid request body route=json_folder_download error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "download", false, &req) {
 		return
 	}
 	if len(req.Paths) == 0 {
@@ -461,10 +422,8 @@ func (s *Server) handleJsonFolderDownload(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	task := s.taskManager.CreateTask(TaskTypeJsonFolderDownload, &req)
-	taskID := task.ID
-	status := task.Status
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeJsonFolderDownload, &req)
+	if !ok {
 		return
 	}
 
@@ -477,15 +436,15 @@ func (s *Server) handleJsonFolderDownload(w http.ResponseWriter, r *http.Request
 	}))
 }
 
-func (s *Server) handleJsonFileUpload(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleJSONUpload(w http.ResponseWriter, r *http.Request, uploadKind string, taskType TaskType, message string) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestSize)
 
-	paths, uploadDir, err := s.saveUploadedJSONFiles(r, "json")
+	paths, uploadDir, err := s.saveUploadedJSONFiles(r, uploadKind)
 	if err != nil {
 		if uploadDir != "" {
 			_ = os.RemoveAll(uploadDir)
 		}
-		log.Errorf("[upload] Save failed kind=json upload_dir=%q error=%q", logging.Path(uploadDir), err.Error())
+		log.Errorf("[upload] Save failed kind=%s upload_dir=%q error=%q", uploadKind, logging.Path(uploadDir), err.Error())
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			s.writeError(w, http.StatusRequestEntityTooLarge, "Upload too large")
@@ -499,13 +458,23 @@ func (s *Server) handleJsonFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req := JsonFileDownloadTaskData{
-		Paths:      paths,
-		NoRetry:    parseMultipartNoRetry(r),
-		FromUpload: true,
+	noRetry := parseMultipartNoRetry(r)
+	var data interface{}
+	if taskType == TaskTypeJsonFolderDownload {
+		data = &JsonFolderDownloadTaskData{
+			Paths:      []string{uploadDir},
+			NoRetry:    noRetry,
+			FromUpload: true,
+		}
+	} else {
+		data = &JsonFileDownloadTaskData{
+			Paths:      paths,
+			NoRetry:    noRetry,
+			FromUpload: true,
+		}
 	}
 
-	task := s.taskManager.CreateTask(TaskTypeJsonFileDownload, &req)
+	task := s.taskManager.CreateTask(taskType, data)
 	taskID := task.ID
 	status := task.Status
 	runFunc, err := s.buildTaskRunFunc(task)
@@ -519,79 +488,20 @@ func (s *Server) handleJsonFileUpload(w http.ResponseWriter, r *http.Request) {
 	if err := s.enqueueTask(task, cleanupUploadDirAfterTask(uploadDir, runFunc)); err != nil {
 		// 入队被拒（关停窗口）：清理上传目录，回复 503，不给假成功。
 		_ = os.RemoveAll(uploadDir)
-		status := http.StatusServiceUnavailable
+		httpStatus := http.StatusServiceUnavailable
 		if !errors.Is(err, ErrQueueClosed) {
-			status = http.StatusInternalServerError
+			httpStatus = http.StatusInternalServerError
 		}
-		s.writeError(w, status, "Upload rejected during shutdown")
+		s.writeError(w, httpStatus, "Upload rejected during shutdown")
 		return
 	}
 
 	s.writeJSON(w, http.StatusAccepted, NewSuccessResponse(map[string]interface{}{
-		"message":    "JSON file upload task queued",
+		"message":    message,
 		"task_id":    taskID,
 		"status":     status,
 		"file_count": len(paths),
-		"no_retry":   req.NoRetry,
-	}))
-}
-
-func (s *Server) handleJsonFolderUpload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestSize)
-
-	paths, uploadDir, err := s.saveUploadedJSONFiles(r, "loongtweet")
-	if err != nil {
-		if uploadDir != "" {
-			_ = os.RemoveAll(uploadDir)
-		}
-		log.Errorf("[upload] Save failed kind=loongtweet upload_dir=%q error=%q", logging.Path(uploadDir), err.Error())
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			s.writeError(w, http.StatusRequestEntityTooLarge, "Upload too large")
-		} else if strings.HasPrefix(err.Error(), "failed to create upload") ||
-			strings.HasPrefix(err.Error(), "failed to save uploaded") ||
-			strings.HasPrefix(err.Error(), "failed to open uploaded") {
-			s.writeError(w, http.StatusInternalServerError, "Failed to process uploaded file")
-		} else {
-			s.writeError(w, http.StatusBadRequest, "Invalid upload")
-		}
-		return
-	}
-
-	req := JsonFolderDownloadTaskData{
-		Paths:      []string{uploadDir},
-		NoRetry:    parseMultipartNoRetry(r),
-		FromUpload: true,
-	}
-
-	task := s.taskManager.CreateTask(TaskTypeJsonFolderDownload, &req)
-	taskID := task.ID
-	status := task.Status
-	runFunc, err := s.buildTaskRunFunc(task)
-	if err != nil {
-		_ = os.RemoveAll(uploadDir)
-		s.taskManager.SetTaskError(task.ID, err)
-		log.Errorf("[tasks] Run function build failed task_id=%s type=%s error=%q", task.ID, task.Type, err.Error())
-		s.writeError(w, http.StatusInternalServerError, "Failed to create task")
-		return
-	}
-	if err := s.enqueueTask(task, cleanupUploadDirAfterTask(uploadDir, runFunc)); err != nil {
-		// 入队被拒（关停窗口）：清理上传目录，回复 503，不给假成功。
-		_ = os.RemoveAll(uploadDir)
-		status := http.StatusServiceUnavailable
-		if !errors.Is(err, ErrQueueClosed) {
-			status = http.StatusInternalServerError
-		}
-		s.writeError(w, status, "Upload rejected during shutdown")
-		return
-	}
-
-	s.writeJSON(w, http.StatusAccepted, NewSuccessResponse(map[string]interface{}{
-		"message":    "LoongTweet upload task queued",
-		"task_id":    taskID,
-		"status":     status,
-		"file_count": len(paths),
-		"no_retry":   req.NoRetry,
+		"no_retry":   noRetry,
 	}))
 }
 
@@ -622,25 +532,38 @@ func cleanupUploadDirAfterTask(uploadDir string, task func(ctx context.Context, 
 	}
 }
 
-func decodeOptionalJSON(r *http.Request, dest interface{}) error {
+func (s *Server) decodeOptionalBody(w http.ResponseWriter, r *http.Request, route string, dest interface{}) bool {
 	if r == nil || r.Body == nil {
-		return nil
+		return true
 	}
+	s.limitJSONBody(w, r, defaultJSONBodyLimit)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(dest); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil
+			return true
 		}
-		return err
+		if s.writeBodyTooLarge(w, err) {
+			return false
+		}
+		log.Debugf("[download] Invalid request body route=%s error=%q", route, err.Error())
+		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+		return false
 	}
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil
+			return true
 		}
-		return err
+		if s.writeBodyTooLarge(w, err) {
+			return false
+		}
+		log.Debugf("[download] Invalid request body route=%s error=%q", route, err.Error())
+		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+		return false
 	}
-	return errors.New("multiple JSON values are not allowed")
+	log.Debugf("[download] Invalid request body route=%s error=%q", route, "multiple JSON values are not allowed")
+	s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	return false
 }
 
 func (s *Server) saveUploadedJSONFiles(r *http.Request, uploadKind string) ([]string, string, error) {
@@ -779,13 +702,7 @@ func parseScheduledListIDs(values []string) ([]StringUint64, error) {
 
 func (s *Server) handleBatchDownload(w http.ResponseWriter, r *http.Request) {
 	var req BatchDownloadTaskData
-	s.limitJSONBody(w, r, rawContentBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[download] Invalid request body route=batch_download error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeBodyWithLimit(w, r, rawContentBodyLimit, "download", false, &req) {
 		return
 	}
 	if len(req.Users) == 0 && len(req.Lists) == 0 && len(req.FollowingNames) == 0 {
@@ -814,11 +731,8 @@ func (s *Server) handleBatchDownload(w http.ResponseWriter, r *http.Request) {
 	req.Users = users
 	req.FollowingNames = followingNames
 
-	task := s.taskManager.CreateTask(TaskTypeBatchDownload, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeBatchDownload, &req)
+	if !ok {
 		return
 	}
 
@@ -841,13 +755,7 @@ func (s *Server) handleBatchDownload(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleBatchMark(w http.ResponseWriter, r *http.Request) {
 	var req BatchMarkDownloadedTaskData
-	s.limitJSONBody(w, r, defaultJSONBodyLimit)
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		if s.writeBodyTooLarge(w, err) {
-			return
-		}
-		log.Debugf("[download] Invalid request body route=batch_mark error=%q", err.Error())
-		s.writeError(w, http.StatusBadRequest, "Invalid request body")
+	if !s.decodeBodyWithLimit(w, r, defaultJSONBodyLimit, "download", false, &req) {
 		return
 	}
 
@@ -877,11 +785,8 @@ func (s *Server) handleBatchMark(w http.ResponseWriter, r *http.Request) {
 	req.Users = users
 	req.FollowingNames = followingNames
 
-	task := s.taskManager.CreateTask(TaskTypeMarkDownloaded, &req)
-	taskID := task.ID
-	status := task.Status
-
-	if !s.buildAndEnqueueTask(w, task) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeMarkDownloaded, &req)
+	if !ok {
 		return
 	}
 
@@ -896,116 +801,6 @@ func (s *Server) handleBatchMark(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
-func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
-	tasks := s.taskManager.GetAllTasks()
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(TaskListResponse{
-		Tasks: tasks,
-	}))
-}
-
-func (s *Server) handleTaskStats(w http.ResponseWriter, r *http.Request) {
-	stats := s.taskManager.GetTaskStats()
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(stats))
-}
-
-func (s *Server) handleGetTask(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("task_id")
-
-	task, ok := s.taskManager.GetTask(taskID)
-	if !ok {
-		s.writeError(w, http.StatusNotFound, "Task not found")
-		return
-	}
-
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(task))
-}
-
-func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("task_id")
-
-	switch s.taskManager.CancelTask(taskID) {
-	case CancelTaskResultCancelled:
-		s.downloadQueue.Wakeup()
-		s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
-			"message": "Task cancelled",
-		}))
-	case CancelTaskResultNotFound:
-		s.writeError(w, http.StatusNotFound, "Task not found")
-	case CancelTaskResultNotCancellable:
-		s.writeError(w, http.StatusConflict, "Task cannot be cancelled (not in queued or running status)")
-	default:
-		s.writeError(w, http.StatusInternalServerError, "Failed to cancel task")
-	}
-}
-
-func (s *Server) handleCancelQueuedTasks(w http.ResponseWriter, r *http.Request) {
-	count := s.taskManager.CancelQueuedTasks()
-	if count > 0 {
-		s.downloadQueue.Wakeup()
-	}
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
-		"message":         fmt.Sprintf("%d queued task(s) cancelled", count),
-		"cancelled_count": count,
-	}))
-}
-
-func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("task_id")
-
-	switch s.taskManager.DeleteTask(taskID) {
-	case DeleteTaskResultDeleted:
-		s.writeJSON(w, http.StatusOK, NewSuccessResponse(map[string]interface{}{
-			"message": "Task deleted",
-		}))
-	case DeleteTaskResultNotFound:
-		s.writeError(w, http.StatusNotFound, "Task not found")
-	case DeleteTaskResultNotDeletable:
-		s.writeError(w, http.StatusConflict, "Task cannot be deleted (not in a terminal status)")
-	default:
-		s.writeError(w, http.StatusInternalServerError, "Failed to delete task")
-	}
-}
-
-func (s *Server) handleRetryTask(w http.ResponseWriter, r *http.Request) {
-	taskID := r.PathValue("task_id")
-
-	newTaskID, code := s.retryTask(taskID)
-	if code != "" {
-		s.writeRetryTaskError(w, code)
-		return
-	}
-
-	status := TaskStatusQueued
-	if task, ok := s.taskManager.GetTask(newTaskID); ok {
-		status = task.Status
-	}
-	s.writeJSON(w, http.StatusAccepted, NewSuccessResponse(map[string]interface{}{
-		"message":     "Task retried",
-		"task_id":     newTaskID,
-		"status":      status,
-		"original_id": taskID,
-	}))
-}
-
-// writeRetryTaskError 把 retryTask 的失败码映射为 HTTP 状态与错误文案。
-func (s *Server) writeRetryTaskError(w http.ResponseWriter, code string) {
-	switch code {
-	case "not_found":
-		s.writeError(w, http.StatusNotFound, "Task not found")
-	case "not_retryable":
-		s.writeError(w, http.StatusConflict, "Task cannot be retried (not in failed or cancelled status)")
-	case "not_retryable_upload":
-		s.writeError(w, http.StatusConflict, "Uploaded task cannot be retried (uploaded files are no longer available)")
-	case "invalid_task":
-		s.writeError(w, http.StatusBadRequest, "Invalid task type")
-	case "queue_closed":
-		s.writeError(w, http.StatusServiceUnavailable, "Task rejected during shutdown")
-	default:
-		s.writeError(w, http.StatusInternalServerError, "Failed to retry task")
-	}
-}
-
-// rebuildRunFunc 根据原任务类型重建下载执行函数
 // buildTaskRunFunc 根据 Task 的类型和数据构建对应的下载执行函数。
 // 所有创建任务的 handler 和重试逻辑共用此方法，确保 DownloadOptions 和服务调用逻辑唯一。
 func (s *Server) buildTaskRunFunc(task *Task) (func(ctx context.Context, taskID string, reporter service.ProgressReporter) error, error) {
@@ -1136,14 +931,9 @@ func (s *Server) buildTaskRunFunc(task *Task) (func(ctx context.Context, taskID 
 	}
 }
 
-func (s *Server) handleRetryAllFailed(w http.ResponseWriter, r *http.Request) {
-	taskID, status, err := s.createAndEnqueueTask(TaskTypeRetryAllFailed, nil, TaskCreateOptions{})
-	if err != nil {
-		if errors.Is(err, ErrQueueClosed) {
-			s.writeError(w, http.StatusServiceUnavailable, "Task rejected during shutdown")
-		} else {
-			s.writeError(w, http.StatusInternalServerError, "Failed to create task")
-		}
+func (s *Server) handleRetryAllFailed(w http.ResponseWriter, _ *http.Request) {
+	taskID, status, ok := s.enqueueHTTPDownloadTask(w, TaskTypeRetryAllFailed, nil)
+	if !ok {
 		return
 	}
 
@@ -1165,26 +955,23 @@ func (s *Server) handleClearErrors(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
-func (s *Server) handleErrors(w http.ResponseWriter, r *http.Request) {
-	storePath, err := path.NewStorePath(s.config.RootPath)
+func (s *Server) handleErrors(w http.ResponseWriter, _ *http.Request) {
+	if s.downloadService == nil {
+		s.writeJSON(w, http.StatusOK, NewSuccessResponse(ErrorSummaryResponse{Regular: make(map[int]int)}))
+		return
+	}
+	summary, err := s.downloadService.GetErrorSummary()
 	if err != nil {
+		log.Warnf("[errors] Read error summary failed error=%q", err.Error())
 		s.writeJSON(w, http.StatusOK, NewSuccessResponse(ErrorSummaryResponse{Regular: make(map[int]int)}))
 		return
 	}
 
-	var resp ErrorSummaryResponse
-
-	// 常规下载错误
-	regDumper := downloading.NewDumper()
-	_ = regDumper.Load(storePath.ErrorsPath)
-	resp.Regular = regDumper.Summary()
-	resp.RegularDetails = s.errorEntityDetails(resp.Regular)
-
-	// JSON 文件下载错误
-	jsonDumper := downloading.NewJsonDumper()
-	_ = jsonDumper.Load(storePath.JSONErrorsPath)
-	resp.JSON = jsonDumper.Summary()
-
+	resp := ErrorSummaryResponse{
+		Regular:        summary.Regular,
+		RegularDetails: s.errorEntityDetails(summary.Regular),
+		JSON:           summary.JSON,
+	}
 	s.writeJSON(w, http.StatusOK, NewSuccessResponse(resp))
 }
 
@@ -1258,18 +1045,22 @@ func (s *Server) errorEntityDetails(regular map[int]int) []ErrorEntityDetail {
 	if s.db != nil && len(lstEntities) > 0 {
 		listIDs := make([]uint64, 0, len(lstEntities))
 		for _, le := range lstEntities {
-			if le != nil {
+			if le != nil && le.LstId >= 0 {
 				listIDs = append(listIDs, uint64(le.LstId))
 			}
 		}
-		lists := s.batchLoadNames("lsts", "id", "name", uint64Args(listIDs))
-		for i := range details {
-			if details[i].Kind != "list" {
-				continue
-			}
-			if le, ok := lstEntities[details[i].EntityID]; ok && le != nil {
-				if name, ok := lists[le.LstId]; ok && name != "" {
-					details[i].ScreenName = name
+		lists, err := database.GetLstsByIDs(s.db, listIDs)
+		if err != nil {
+			log.Warnf("[download] Batch list name load failed error=%q", err.Error())
+		} else {
+			for i := range details {
+				if details[i].Kind != "list" {
+					continue
+				}
+				if le, ok := lstEntities[details[i].EntityID]; ok && le != nil && le.LstId >= 0 {
+					if lst, ok := lists[uint64(le.LstId)]; ok && lst != nil && lst.Name != "" {
+						details[i].ScreenName = lst.Name
+					}
 				}
 			}
 		}
@@ -1284,25 +1075,19 @@ func (s *Server) errorEntityDetails(regular map[int]int) []ErrorEntityDetail {
 	return details
 }
 
-// uint64Args 把 []uint64 转成 batchLoadNames 需要的 []interface{}。
-func uint64Args(values []uint64) []interface{} {
-	args := make([]interface{}, len(values))
-	for i, v := range values {
-		args[i] = v
-	}
-	return args
-}
-
-func (s *Server) handleQueueStatus(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) queueStatusResponse() QueueStatusResponse {
 	if s.downloadQueue == nil {
-		s.writeJSON(w, http.StatusOK, NewSuccessResponse(QueueStatusResponse{}))
-		return
+		return QueueStatusResponse{}
 	}
 	pending, active, detached := s.downloadQueue.Status()
-	s.writeJSON(w, http.StatusOK, NewSuccessResponse(QueueStatusResponse{
+	return QueueStatusResponse{
 		QueueDepth:   pending + active + detached,
 		ActiveJobs:   active,
 		PendingJobs:  pending,
 		DetachedJobs: detached,
-	}))
+	}
+}
+
+func (s *Server) handleQueueStatus(w http.ResponseWriter, _ *http.Request) {
+	s.writeJSON(w, http.StatusOK, NewSuccessResponse(s.queueStatusResponse()))
 }

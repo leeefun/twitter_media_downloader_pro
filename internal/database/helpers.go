@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/jmoiron/sqlx"
@@ -36,7 +37,7 @@ func withTx(db *sqlx.DB, fn func(tx *sqlx.Tx) error) (err error) {
 }
 
 func handleGetResultWithContext[T any](result *T, err error, format string, args ...any) (*T, error) {
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

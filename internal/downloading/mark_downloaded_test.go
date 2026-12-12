@@ -2,6 +2,7 @@ package downloading
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -300,17 +301,19 @@ func TestMarkUsersAsDownloaded_ListNotAccessible(t *testing.T) {
 	tempDir := t.TempDir()
 	ctx := context.Background()
 
-	// Create mock list that returns "does not exist or is not accessible" error
 	mockList := &MockList{
 		id:   12345,
 		name: "Test List",
-		err:  fmt.Errorf("list does not exist or is not accessible"),
+		err:  fmt.Errorf("list %w", twitter.ErrResourceUnavailable),
 	}
 
 	// This should return an error because the list is not accessible
 	_, err := MarkUsersAsDownloaded(ctx, nil, db, []twitter.ListBase{mockList}, nil, tempDir, "", 158)
 	if err == nil {
-		t.Error("MarkUsersAsDownloaded() should return error for inaccessible list")
+		t.Fatal("MarkUsersAsDownloaded() should return error for inaccessible list")
+	}
+	if !errors.Is(err, twitter.ErrResourceUnavailable) {
+		t.Errorf("Error should wrap twitter.ErrResourceUnavailable, got: %v", err)
 	}
 	if !strings.Contains(err.Error(), "does not exist or is not accessible") {
 		t.Errorf("Error message should contain 'does not exist or is not accessible', got: %v", err)

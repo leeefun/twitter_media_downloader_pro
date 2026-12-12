@@ -14,10 +14,11 @@ import (
 )
 
 var (
-	ErrUserUnavailable    = errors.New("user unavailable")
-	ErrListNotFound       = errors.New("list not found")
-	ErrNoAvailableClient  = errors.New("no available client")
-	ErrInvalidAPIResponse = errors.New("invalid twitter api response")
+	ErrUserUnavailable     = errors.New("user unavailable")
+	ErrListNotFound        = errors.New("list not found")
+	ErrResourceUnavailable = errors.New("resource unavailable")
+	ErrNoAvailableClient   = errors.New("no available client")
+	ErrInvalidAPIResponse  = errors.New("invalid twitter api response")
 )
 
 const (

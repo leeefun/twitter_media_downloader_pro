@@ -39,7 +39,7 @@ import (
 func initLogger(dbg bool, logFile io.Writer, logHub *consolelog.Hub) {
 	formatter := logging.NewTextFormatter()
 	configureTerminalColors(formatter)
-	log.SetFormatter(formatter)
+	log.SetFormatter(logging.NewSanitizingFormatter(formatter))
 
 	if dbg {
 		log.SetLevel(log.DebugLevel)
@@ -161,6 +161,8 @@ func run(args []string) (runErr error) {
 	if conf.ProxyURL != "" {
 		os.Setenv("HTTP_PROXY", conf.ProxyURL)
 		os.Setenv("HTTPS_PROXY", conf.ProxyURL)
+		os.Setenv("http_proxy", conf.ProxyURL)
+		os.Setenv("https_proxy", conf.ProxyURL)
 	} else {
 		// conf 没设代理，检查系统环境变量，只设一个时同步到另一个
 		httpProxy := os.Getenv("HTTP_PROXY")
@@ -181,25 +183,17 @@ func run(args []string) (runErr error) {
 		}
 	}
 
-	loginOpts := twitter.LoginOptions{}
-
 	// Server 模式
 	if bootstrap.serverMode {
-		return runServer(conf, appRootPath, serverPort, loginOpts, logWriter, consoleLogHub, cliLogWriter)
+		return runServer(conf, appRootPath, serverPort, bootstrap.dbg, logWriter, consoleLogHub, cliLogWriter)
 	}
 
 	// CLI 模式
-	client, additional, db, err := initializeClients(ctx, conf, appRootPath, loginOpts, bootstrap.dbg)
+	client, additional, db, err := initializeClients(ctx, conf, appRootPath, bootstrap.dbg, cliLogWriter)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-
-	// 设置客户端日志（lumberjack 自动轮转）
-	cli.SetClientLogger(client, cliLogWriter)
-	for _, c := range additional {
-		cli.SetClientLogger(c, cliLogWriter)
-	}
 
 	stopSignals := notifyOnShutdownSignal(func(sig os.Signal) {
 		log.Warnf("[listener] Signal caught signal=%s", sig)
@@ -214,6 +208,7 @@ func run(args []string) (runErr error) {
 			AdditionalClients: additional,
 			DB:                db,
 			Config:            conf,
+			AppRootPath:       appRootPath,
 			ListSyncManager:   downloading.NewListSyncManager(db),
 		},
 	}
@@ -296,14 +291,13 @@ func resolveAppRootPath() (string, error) {
 	return filepath.Join(homepath, ".tmd2"), nil
 }
 
-// initializeClients 初始化 Twitter 客户端和数据库连接
-// 返回主客户端、附加客户端列表、路径助手和数据库连接
+// initializeClients 初始化 Twitter 客户端、客户端日志和数据库连接。
 func initializeClients(
 	ctx context.Context,
 	conf *config.Config,
 	appRootPath string,
-	loginOpts twitter.LoginOptions,
 	enableRequestCounting bool,
+	cliLogWriter io.Writer,
 ) (*resty.Client, []*resty.Client, *sqlx.DB, error) {
 	pathHelper, err := path.NewStorePath(conf.RootPath)
 	if err != nil {
@@ -323,7 +317,7 @@ func initializeClients(
 	}
 
 	// 登录主账户
-	client, screenName, err := twitter.LoginWithOptions(ctx, conf.Cookie.AuthToken, conf.Cookie.Ct0, loginOpts)
+	client, screenName, err := twitter.Login(ctx, conf.Cookie.AuthToken, conf.Cookie.Ct0)
 	if err != nil {
 		startupErr := fmt.Errorf("[startup] login failed: %w", err)
 		if closeErr := db.Close(); closeErr != nil {
@@ -356,21 +350,22 @@ func initializeClients(
 	batchOpts := twitter.BatchLoginOptions{Debug: enableRequestCounting}
 	additional := twitter.BatchLogin(ctx, batchOpts, twitterCookies, screenName)
 
+	if cliLogWriter != nil {
+		twitter.SetClientLogger(client, cliLogWriter)
+		for _, c := range additional {
+			twitter.SetClientLogger(c, cliLogWriter)
+		}
+	}
+
 	return client, additional, db, nil
 }
 
-func runServer(conf *config.Config, appRootPath string, port int, loginOpts twitter.LoginOptions, logWriter io.Closer, logHub *consolelog.Hub, cliLogWriter io.Writer) error {
+func runServer(conf *config.Config, appRootPath string, port int, enableRequestCounting bool, logWriter io.Closer, logHub *consolelog.Hub, cliLogWriter io.Writer) error {
 	ctx := context.Background()
 
-	client, additional, db, err := initializeClients(ctx, conf, appRootPath, loginOpts, false)
+	client, additional, db, err := initializeClients(ctx, conf, appRootPath, enableRequestCounting, cliLogWriter)
 	if err != nil {
 		return err
-	}
-
-	// 设置客户端日志（lumberjack 自动轮转）
-	cli.SetClientLogger(client, cliLogWriter)
-	for _, c := range additional {
-		cli.SetClientLogger(c, cliLogWriter)
 	}
 
 	// 创建并启动 API Server
@@ -390,11 +385,11 @@ func runServer(conf *config.Config, appRootPath string, port int, loginOpts twit
 			if writeErr := config.WriteDefaultBotConfig(botConfPath); writeErr != nil {
 				log.Warnf("[startup] Default bot config create failed path=%q error=%q", logging.Path(botConfPath), writeErr.Error())
 			}
-		} else if isEmptyBotConfigError(err) {
-			log.Infof("[startup] Bot config skipped reason=empty path=%q", logging.Path(botConfPath))
 		} else {
 			log.Warnf("[startup] Bot config load failed path=%q error=%q", logging.Path(botConfPath), err.Error())
 		}
+	} else if botConf == nil {
+		log.Infof("[startup] Bot config skipped reason=empty path=%q", logging.Path(botConfPath))
 	}
 	server.InitBot(initBot(botConf, server))
 	server.SetBindAddress(conf.BindAddress)
@@ -415,32 +410,29 @@ func runServer(conf *config.Config, appRootPath string, port int, loginOpts twit
 	return nil
 }
 
-func isEmptyBotConfigError(err error) bool {
-	return err == io.EOF
-}
-
 func initBot(botConf *config.BotConfig, server *api.Server) []bot.Bot {
 	if botConf == nil {
 		return nil
 	}
+	runtime := server.BotRuntime()
 	var bots []bot.Bot
 	if botConf.Telegram != nil && botConf.Telegram.Token != "" {
-		bots = append(bots, telegram.NewBot(botConf.Telegram, server.TaskManager(), server.EventBus(), server.LogHub(), server.EnqueueTask))
+		bots = append(bots, telegram.NewBot(botConf.Telegram, runtime))
 	}
 	if botConf.Discord != nil && botConf.Discord.Token != "" {
-		bots = append(bots, discord.NewBot(botConf.Discord, server.TaskManager(), server.EventBus(), server.LogHub(), server.EnqueueTask))
+		bots = append(bots, discord.NewBot(botConf.Discord, runtime))
 	}
 	if botConf.Gotify != nil && botConf.Gotify.Token != "" && botConf.Gotify.ServerURL != "" {
-		bots = append(bots, gotify.NewBot(botConf.Gotify, server.EventBus(), server.LogHub()))
+		bots = append(bots, gotify.NewBot(botConf.Gotify, runtime))
 	}
 	if botConf.Pushover != nil && botConf.Pushover.Token != "" && botConf.Pushover.User != "" {
-		bots = append(bots, pushover.NewBot(botConf.Pushover, server.EventBus(), server.LogHub()))
+		bots = append(bots, pushover.NewBot(botConf.Pushover, runtime))
 	}
 	if botConf.WeChat != nil && botConf.WeChat.CredentialPath != "" {
-		bots = append(bots, wechat.NewBot(botConf.WeChat, server.TaskManager(), server.EventBus(), server.LogHub(), server.EnqueueTask))
+		bots = append(bots, wechat.NewBot(botConf.WeChat, runtime))
 	}
 	if botConf.Feishu != nil && botConf.Feishu.AppID != "" && botConf.Feishu.AppSecret != "" {
-		feishuBot := feishu.NewBot(botConf.Feishu, server.TaskManager(), server.EventBus(), server.LogHub(), server.EnqueueTask)
+		feishuBot := feishu.NewBot(botConf.Feishu, runtime)
 		server.RegisterBotCallback(feishuBot.CallbackPath(), feishuBot.CallbackHandler())
 		bots = append(bots, feishuBot)
 	}

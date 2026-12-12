@@ -20,7 +20,6 @@
         listTitle: '计划列表',
         listMeta: '共 {n} 条 · 启用 {active}',
         configMissing: '配置文件不存在',
-        loading: '正在加载计划…',
         loadFailed: '加载计划失败',
         emptyTitle: '还没有计划任务',
         emptyHint: '创建一条计划，按间隔或每日时刻自动下载；保存前会校验表达式。',
@@ -49,7 +48,6 @@
         lastFailed: '失败',
         failuresNone: '—',
         failuresCount: '{n} 次',
-        lastError: '最近错误',
         switchOn: '启用',
         switchOff: '停用',
         saving: '保存中…',
@@ -76,7 +74,6 @@
         preset6h: '每 6 小时',
         presetDaily: '每天 07:00',
         presetCustom: '自定义',
-        targetField: '目标',
         targetUserLabel: '用户（目标）',
         targetFollowingLabel: '关注对象（目标）',
         targetListLabel: '列表 ID（目标）',
@@ -100,7 +97,6 @@
         errSchedule: '计划表达式无效，例：interval:2h 或 daily:07:00。',
         errTarget: '请填写目标。',
         errMixed: '混合类型至少填写用户、列表或关注对象中的一项。',
-        errFix: '请修正标红的字段。',
         validationFailed: '校验未通过，请修正后再保存。',
         saveFailed: '保存失败',
         saved: '计划已保存',
@@ -114,7 +110,6 @@
         deleteUndo: '已删除「{name}」',
         undoDelete: '撤销删除',
         undone: '计划已恢复（新记录）',
-        rawDirty: 'schedules.yaml 有未保存的修改。',
         rawDiscard: '放弃 schedules.yaml 的未保存修改？',
         discardEdit: '计划表单有未保存的修改，确定关闭？',
         rawTitle: '高级：直接编辑 schedules.yaml',
@@ -147,7 +142,6 @@
         deleteUndo: 'Deleted "{name}"',
         undoDelete: 'Undo',
         undone: 'Schedule restored (as a new record)',
-        rawDirty: 'schedules.yaml has unsaved changes.',
         rawDiscard: 'Discard the unsaved schedules.yaml edits?',
         discardEdit: 'The schedule form has unsaved changes. Close anyway?',
         statTotal: 'Total',
@@ -157,7 +151,6 @@
         listTitle: 'Schedule list',
         listMeta: '{n} entries · {active} enabled',
         configMissing: 'config file missing',
-        loading: 'Loading schedules…',
         loadFailed: 'Could not load schedules',
         emptyTitle: 'No schedules yet',
         emptyHint: 'Create a schedule to download on an interval or at daily times. The expression is validated before saving.',
@@ -186,7 +179,6 @@
         lastFailed: 'Failed',
         failuresNone: '—',
         failuresCount: '{n}',
-        lastError: 'Last error',
         switchOn: 'On',
         switchOff: 'Off',
         saving: 'Saving…',
@@ -213,7 +205,6 @@
         preset6h: 'Every 6 hours',
         presetDaily: 'Daily 07:00',
         presetCustom: 'Custom',
-        targetField: 'Target',
         targetUserLabel: 'User (target)',
         targetFollowingLabel: 'Following (target)',
         targetListLabel: 'List ID (target)',
@@ -237,7 +228,6 @@
         errSchedule: 'Invalid expression; use interval:2h or daily:07:00.',
         errTarget: 'Enter a target.',
         errMixed: 'Mixed type needs at least one user, list or following value.',
-        errFix: 'Fix the highlighted fields.',
         validationFailed: 'Validation failed. Fix the errors before saving.',
         saveFailed: 'Save failed',
         saved: 'Schedule saved',
@@ -271,7 +261,7 @@
   function injectStyle() {
     T.injectStyle(STYLE_ID, [
       '#view-schedules .sch-name{display:block;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '#view-schedules .sch-id{display:block;margin-top:1px;color:var(--muted);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+      '#view-schedules .sch-id{display:block;margin-top:1px;color:var(--muted);font-size:11.5px;font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
       '#view-schedules .sch-row-badges{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:4px}',
       /* 固定列宽后目标列按剩余空间截断，混合类型的长用户串不再把表格撑出滚动条。 */
       '#view-schedules .sch-table{table-layout:fixed}',
@@ -320,18 +310,17 @@
       '#view-schedules .sch-target .badge{margin-top:2px}',
       '#view-schedules .sch-target__text{white-space:normal;overflow-wrap:anywhere}',
       '}',
+      '#view-schedules .sch-undo{display:flex;align-items:center;gap:10px;justify-content:flex-end;border-top:1px solid var(--border);padding:10px 18px}',
+      '#view-schedules .sch-undo[hidden]{display:none}',
+      '#view-schedules .sch-undo [data-role="undo-text"]{margin-right:auto;font-size:11.5px;color:var(--muted)}',
       '@media (max-width:720px){',
       '#view-schedules .sch-icon{width:40px;height:40px}',
       '#view-schedules .sch-name{white-space:normal}',
       '#view-schedules .sch-switch{min-height:40px;padding:8px 0}',
-      
       '#view-schedules .view-head{flex-wrap:wrap;row-gap:10px}',
       '#view-schedules .view-head__actions{flex-wrap:wrap;justify-content:flex-start;min-width:0}',
       '#view-schedules .view-head__actions .btn{min-height:40px;min-width:40px}',
       '#view-schedules .sch-preset{min-height:40px}',
-      '#view-schedules .sch-undo{display:flex;align-items:center;gap:10px;justify-content:flex-end;border-top:1px solid var(--border);padding:10px 18px}',
-      '#view-schedules .sch-undo[hidden]{display:none}',
-      '#view-schedules .sch-undo [data-role="undo-text"]{margin-right:auto;font-size:11.5px;color:var(--muted)}',
       '}'
     ].join(''));
   }
@@ -341,6 +330,8 @@
   var host = null;
   var timer = null;
   var offSchedules = null;
+  var editorDialog = null;
+  var active = true;
 
   var state = {
     entries: [],
@@ -806,12 +797,7 @@
 
   /* ---------------- actions ---------------- */
 
-  function setBusy(el, busy) {
-    if (!el) return;
-    el.disabled = !!busy;
-    if (busy) el.classList.add('btn--busy');
-    else el.classList.remove('btn--busy');
-  }
+  var setBusy = T.setBusy;
 
   function reloadConfig(btn) {
     setBusy(btn, true);
@@ -819,7 +805,7 @@
       T.toast('success', t('reloaded'));
       return refresh();
     }).catch(function (err) {
-      T.toast('error', (err && err.message) || t('reloadFailed'));
+      T.errToast(err, t('reloadFailed'));
     }).then(function () {
       setBusy(btn, false);
     });
@@ -834,8 +820,7 @@
       // 立即回读 last_run / 触发状态，不等 30s 轮询或 SSE。
       refresh();
     }).catch(function (err) {
-      var message = (err && err.message) || t('triggerFailed');
-      T.toast('error', message);
+      T.errToast(err, t('triggerFailed'));
     }).then(function () {
       setBusy(btn, false);
     });
@@ -868,8 +853,7 @@
       T.toast(failed > 0 ? 'error' : 'success', message);
       return refresh();
     }).catch(function (err) {
-      var message = (err && err.message) || t('triggerFailed');
-      T.toast('error', message);
+      T.errToast(err, t('triggerFailed'));
     }).then(function () {
       setBusy(btn, false);
     });
@@ -890,7 +874,7 @@
       input.disabled = false;
       if (row) row.removeAttribute('data-pending');
       if (textEl) textEl.textContent = input.checked ? t('switchOn') : t('switchOff');
-      T.toast('error', (err && err.message) || t('updateFailed'));
+      T.errToast(err, t('updateFailed'));
     });
   }
 
@@ -923,7 +907,7 @@
       }
       return refresh();
     }).catch(function (err) {
-      T.toast('error', (err && err.message) || t('deleteFailed'));
+      T.errToast(err, t('deleteFailed'));
     });
   }
 
@@ -939,7 +923,7 @@
       renderUndo();
       return refresh();
     }).catch(function (err) {
-      T.toast('error', (err && err.message) || t('saveFailed'));
+      T.errToast(err, t('saveFailed'));
     }).then(function () { setBusy(btn, false); });
   }
 
@@ -1070,8 +1054,7 @@
     var descEl = host.querySelector('[data-role="editor-desc"]');
     if (descEl) descEl.textContent = state.editing ? t('editDesc', { id: state.editing }) : t('createDesc');
     state.editorSnapshot = JSON.stringify(collectEntry());
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
+    if (editorDialog) editorDialog.open();
   }
 
   function editorDirty() {
@@ -1089,12 +1072,10 @@
   // force=true 用于保存成功后的关闭；其它入口（取消/Esc/遮罩）在脏状态下先确认。
   function closeEditor(force) {
     if (!host) return false;
-    if (!force && editorDirty() && !T.confirm(t('discardEdit'))) return false;
-    state.editing = null;
-    state.editingOriginal = null;
-    state.editorSnapshot = '';
-    var dialog = host.querySelector('[data-role="editor"]');
-    if (dialog && dialog.open && typeof dialog.close === 'function') dialog.close();
+    if (editorDialog) {
+      if (force) { editorDialog.forceClose(); return true; }
+      return editorDialog.close();
+    }
     return true;
   }
 
@@ -1203,8 +1184,7 @@
       return refresh();
     }).catch(function (err) {
       if (err && err.handled) return;
-      var message = (err && err.message) || t('saveFailed');
-      T.toast('error', message);
+      T.errToast(err, t('saveFailed'));
     }).then(function () {
       state.submitting = false;
       setBusy(saveBtn, false);
@@ -1226,7 +1206,7 @@
         pathEl.textContent = (state.raw.path || '') + (state.raw.exists ? '' : ' ' + t('rawMissing'));
       }
     }).catch(function (err) {
-      T.toast('error', (err && err.message) || t('rawLoadFailed'));
+      T.errToast(err, t('rawLoadFailed'));
     });
   }
 
@@ -1234,6 +1214,16 @@
     if (!host || !state.rawLoaded) return false;
     var editor = host.querySelector('[data-role="raw-editor"]');
     return !!(editor && editor.value !== ((state.raw && state.raw.content) || ''));
+  }
+
+  function confirmRawSave() {
+    var askOverwrite = editorDirty()
+      ? T.ask({ message: t('rawOverwritesForm'), danger: true })
+      : Promise.resolve(true);
+    return askOverwrite.then(function (ok) {
+      if (!ok) return false;
+      return T.ask({ message: t('rawConfirm'), danger: true });
+    });
   }
 
   function saveRaw() {
@@ -1246,17 +1236,18 @@
       return;
     }
     // raw 覆盖整个 schedules.yaml：编辑器里有未保存修改时先说清楚后果。
-    if (editorDirty() && !T.confirm(t('rawOverwritesForm'))) return;
-    if (!T.confirm(t('rawConfirm'))) return;
-    var btn = host.querySelector('[data-action="raw-save"]');
-    setBusy(btn, true);
-    T.api.put('/api/v1/schedules/raw', { content: content }).then(function () {
-      T.toast('success', t('rawSaved'));
-      return loadRaw().then(refresh);
-    }).catch(function (err) {
-      T.toast('error', (err && err.message) || t('rawSaveFailed'));
-    }).then(function () {
-      setBusy(btn, false);
+    confirmRawSave().then(function (ok) {
+      if (!ok || !host) return;
+      var btn = host.querySelector('[data-action="raw-save"]');
+      setBusy(btn, true);
+      T.api.put('/api/v1/schedules/raw', { content: content }).then(function () {
+        T.toast('success', t('rawSaved'));
+        return loadRaw().then(refresh);
+      }).catch(function (err) {
+        T.errToast(err, t('rawSaveFailed'));
+      }).then(function () {
+        setBusy(btn, false);
+      });
     });
   }
 
@@ -1359,13 +1350,8 @@
     if (rawDirty() && !T.confirm(t('rawDiscard'))) details.open = true;
   }
 
-  function onEditorClose() {
-    state.editing = null;
-    state.submitting = false;
-  }
-
   function onSchedules(payload) {
-    if (!host || !payload || !Array.isArray(payload.entries)) return;
+    if (!host || !active || !payload || !Array.isArray(payload.entries)) return;
     state.entries = payload.entries;
     state.loaded = true;
     state.stats = computeStats(state.entries);
@@ -1382,13 +1368,18 @@
     host.addEventListener('input', onInput);
     host.addEventListener('submit', onSubmit);
     host.addEventListener('toggle', onDetailToggle, true);
-    var dialog = host.querySelector('[data-role="editor"]');
-    if (dialog) {
-      dialog.addEventListener('close', onEditorClose);
-      dialog.addEventListener('cancel', function (event) {
-        if (editorDirty() && !T.confirm(t('discardEdit'))) event.preventDefault();
-      });
-    }
+    editorDialog = T.bindDialog(host.querySelector('[data-role="editor"]'), {
+      canClose: function (source) {
+        if (source === 'force') return true;
+        return !editorDirty() || T.confirm(t('discardEdit'));
+      },
+      onClose: function () {
+        state.editing = null;
+        state.editingOriginal = null;
+        state.editorSnapshot = '';
+        state.submitting = false;
+      }
+    });
   }
 
   function unbind() {
@@ -1398,13 +1389,32 @@
     host.removeEventListener('input', onInput);
     host.removeEventListener('submit', onSubmit);
     host.removeEventListener('toggle', onDetailToggle, true);
+    if (editorDialog) {
+      editorDialog.forceClose();
+      editorDialog.destroy();
+      editorDialog = null;
+    }
   }
 
   /* ---------------- mount ---------------- */
 
+  function startPolling() {
+    if (timer) return;
+    timer = setInterval(function () {
+      if (!host || !active || document.hidden) return;
+      refresh();
+    }, 30000);
+  }
+
+  function stopPolling() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
   T.views.register('schedules', {
     mount: function (root) {
       host = root;
+      active = true;
       state = {
         entries: [],
         running: null,
@@ -1413,34 +1423,42 @@
         loaded: false,
         error: '',
         editing: null,
+        editingOriginal: null,
+        editorSnapshot: '',
         submitting: false,
         rawLoaded: false,
         raw: null,
+        undo: null
       };
       host.innerHTML = markup();
       bind();
       renderAll();
       refresh();
       offSchedules = T.on('schedules', onSchedules);
-      timer = setInterval(function () {
-        if (!host || document.hidden) return;
-        refresh();
-      }, 30000);
+      startPolling();
       return {
         refresh: refresh,
+        onHide: function () {
+          active = false;
+          stopPolling();
+          if (fieldValidateTimer) { clearTimeout(fieldValidateTimer); fieldValidateTimer = null; }
+        },
+        onShow: function () {
+          active = true;
+          refresh();
+          startPolling();
+        },
         canLeave: function () {
           if (editorDirty() && !T.confirm(t('discardEdit'))) return false;
           return !rawDirty() || T.confirm(t('rawDiscard'));
         },
         destroy: function () {
-          if (timer) clearInterval(timer);
-          timer = null;
+          active = false;
+          stopPolling();
           if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
           if (fieldValidateTimer) { clearTimeout(fieldValidateTimer); fieldValidateTimer = null; }
           if (offSchedules) offSchedules();
           offSchedules = null;
-          var dialog = host ? host.querySelector('[data-role="editor"]') : null;
-          if (dialog && dialog.open && typeof dialog.close === 'function') dialog.close();
           unbind();
           host = null;
         }

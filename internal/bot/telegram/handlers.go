@@ -1,16 +1,18 @@
 package telegram
 
 import (
-	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
+	"strconv"
+	"strings"
 
 	"github.com/unkmonster/tmd/internal/bot"
 )
 
 func (b *Bot) handleUpdates() {
-	defer b.wg.Done()
+	defer b.core.WG().Done()
+	stopCh := b.core.StopCh()
 	for {
 		select {
-		case <-b.stopCh:
+		case <-stopCh:
 			return
 		case update, ok := <-b.updates:
 			if !ok {
@@ -22,44 +24,13 @@ func (b *Bot) handleUpdates() {
 			if update.Message.From == nil {
 				continue // 频道匿名发帖或非用户消息，无法鉴权
 			}
-			if !b.isAllowed(update.Message.From.ID) {
+			if !bot.IsAllowed(b.config.AllowedUsers, update.Message.From.ID) {
 				b.sendText(update.Message.Chat.ID, bot.UnauthorizedText)
 				continue
 			}
-			b.handleCommand(update.Message)
+			scope := strconv.FormatInt(update.Message.Chat.ID, 10)
+			reply := b.core.HandleCommand(scope, update.Message.Command(), strings.TrimSpace(update.Message.CommandArguments()), b.deliverTask)
+			b.sendText(update.Message.Chat.ID, reply)
 		}
-	}
-}
-
-func (b *Bot) isAllowed(userID int64) bool {
-	if len(b.config.AllowedUsers) == 0 {
-		return true
-	}
-	for _, id := range b.config.AllowedUsers {
-		if id == userID {
-			return true
-		}
-	}
-	return false
-}
-
-func (b *Bot) handleCommand(msg *tgbotapi.Message) {
-	switch msg.Command() {
-	case "start":
-		b.cmdStart(msg)
-	case "dl", "download":
-		b.cmdDownload(msg)
-	case "status":
-		b.cmdStatus(msg)
-	case "cancel":
-		b.cmdCancel(msg)
-	case "tasks":
-		b.cmdTasks(msg)
-	case "stats":
-		b.cmdStats(msg)
-	case "help":
-		b.cmdHelp(msg)
-	default:
-		b.sendText(msg.Chat.ID, "Unknown command. Send /help for available commands.")
 	}
 }

@@ -4,7 +4,7 @@ import (
 	"strings"
 )
 
-// Bot 是 bot 平台的通用接口
+// Bot 是 bot 平台的通用接口。
 type Bot interface {
 	// Start 启动 bot。非阻塞，内部 goroutine 处理消息和事件。
 	Start() error
@@ -12,6 +12,19 @@ type Bot interface {
 	Stop()
 	// Name 返回 bot 名称，用于日志和调试。
 	Name() string
+}
+
+// IsAllowed 检查发送者 ID 是否在允许列表中；空列表表示允许所有用户。
+func IsAllowed[T comparable](allowed []T, id T) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, item := range allowed {
+		if item == id {
+			return true
+		}
+	}
+	return false
 }
 
 // DownloadOptions 下载选项，对应 api 层的 *TaskData 中的可选字段

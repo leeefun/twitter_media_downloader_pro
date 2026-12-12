@@ -100,8 +100,7 @@ func (lsm *ListSyncManager) removeUserLinkInTx(tx *sqlx.Tx, link *database.UserL
 		pathsToRemove = append(pathsToRemove, linkpath)
 	}
 
-	_, err = tx.Exec(`DELETE FROM user_links WHERE id = ?`, link.Id)
-	if err != nil {
+	if err := database.DelUserLinkWithTx(tx, link.Id); err != nil {
 		return nil, fmt.Errorf("failed to delete user link %d from database: %w", link.Id, err)
 	}
 

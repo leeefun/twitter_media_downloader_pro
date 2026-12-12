@@ -15,22 +15,18 @@ import (
 	"github.com/unkmonster/tmd/internal/database"
 )
 
-func opentmpdb() *sqlx.DB {
-	var err error
-	tmpFile, err := os.CreateTemp("", "")
-	if err != nil {
-		panic(err)
-	}
-	path := tmpFile.Name()
+func opentmpdb(tb testing.TB) *sqlx.DB {
+	tb.Helper()
+	path := filepath.Join(tb.TempDir(), "test.db")
 
 	db, err := sqlx.Connect(database.DriverName, database.MustFileDSN(path, true))
-
 	if err != nil {
-		panic(err)
+		tb.Fatal(err)
 	}
 
 	if err := database.CreateTables(db); err != nil {
-		panic(err)
+		db.Close()
+		tb.Fatal(err)
 	}
 	return db
 }
@@ -45,7 +41,7 @@ func generateUser(n int) *database.User {
 	return usr
 }
 func TestUserOperation(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 
 	n := 100
@@ -113,7 +109,7 @@ func generateList(id int) *database.Lst {
 }
 
 func TestList(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 	n := 100
 	lsts := make([]*database.Lst, n)
@@ -163,7 +159,7 @@ func isSameLstRecord(db *sqlx.DB, lst *database.Lst) (bool, error) {
 }
 
 func TestUserEntity(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 	n := 100
 	entities := make([]*database.UserEntity, n)
@@ -289,7 +285,7 @@ func hasSameUserEntityRecord(db *sqlx.DB, entity *database.UserEntity) (bool, er
 }
 
 func TestLstEntity(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 	tempdir := os.TempDir()
 	n := 100
@@ -394,7 +390,7 @@ func hasSameLstEntityRecord(db *sqlx.DB, entity *database.LstEntity) (bool, erro
 }
 
 func TestLink(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 	n := 100
 	links := make([]*database.UserLink, n)
@@ -490,7 +486,7 @@ func hasSameUserLinkRecord(db *sqlx.DB, link *database.UserLink) (bool, error) {
 }
 
 func benchmarkUpdateUser(b *testing.B, routines int) {
-	db := opentmpdb()
+	db := opentmpdb(b)
 	defer db.Close()
 
 	n := 500
@@ -543,7 +539,7 @@ func BenchmarkUpdateUser24(b *testing.B) {
 }
 
 func TestSetUserAccessible(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 
 	t.Run("update_existing_user_to_inaccessible", func(t *testing.T) {
@@ -632,7 +628,7 @@ func TestSetUserAccessible(t *testing.T) {
 }
 
 func TestSetUserAccessibleConcurrent(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 
 	const n = 100
@@ -681,12 +677,7 @@ func TestSetUserAccessibleConcurrent(t *testing.T) {
 
 func TestMigrateDatabase(t *testing.T) {
 	t.Run("migrate_old_table_without_is_accessible", func(t *testing.T) {
-		tmpFile, err := os.CreateTemp("", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		path := tmpFile.Name()
-		tmpFile.Close()
+		path := filepath.Join(t.TempDir(), "legacy.db")
 
 		oldDB, err := sqlx.Connect(database.DriverName, database.MustFileDSN(path, true))
 		if err != nil {
@@ -742,7 +733,7 @@ CREATE TABLE users (
 	})
 
 	t.Run("idempotent_migration", func(t *testing.T) {
-		testDB := opentmpdb()
+		testDB := opentmpdb(t)
 		defer testDB.Close()
 
 		if err := database.MigrateDatabase(testDB); err != nil {
@@ -767,7 +758,7 @@ CREATE TABLE users (
 }
 
 func TestIsAccessibleInCRUD(t *testing.T) {
-	db := opentmpdb()
+	db := opentmpdb(t)
 	defer db.Close()
 
 	t.Run("create_with_is_accessible_true", func(t *testing.T) {

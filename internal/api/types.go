@@ -252,12 +252,15 @@ type ConfigResponse struct {
 	MaxFileNameLen         int    `json:"max_file_name_len"`
 }
 
-// ConfigRawResponse 原始配置响应
-type ConfigRawResponse struct {
+// RawFileResponse 原始配置文件响应
+type RawFileResponse struct {
 	Content string `json:"content"`
 	Path    string `json:"path"`
 	Exists  bool   `json:"exists"`
 }
+
+// ConfigRawResponse 原始配置响应
+type ConfigRawResponse = RawFileResponse
 
 // ConfigUpdateRequest 配置更新请求
 type ConfigUpdateRequest struct {
@@ -305,11 +308,7 @@ type CookieItem struct {
 }
 
 // CookiesRawResponse 原始 cookies 响应
-type CookiesRawResponse struct {
-	Content string `json:"content"`
-	Path    string `json:"path"`
-	Exists  bool   `json:"exists"`
-}
+type CookiesRawResponse = RawFileResponse
 
 // CookiesSaveRequest cookies 保存请求（form 模式）
 type CookiesSaveRequest struct {
@@ -324,11 +323,8 @@ type CookieSaveItem struct {
 	Ct0       string `json:"ct0"`
 }
 
-type SchedulesRawResponse struct {
-	Content string `json:"content"`
-	Path    string `json:"path"`
-	Exists  bool   `json:"exists"`
-}
+// SchedulesRawResponse 原始 schedules 响应
+type SchedulesRawResponse = RawFileResponse
 
 type SchedulesReplaceRequest struct {
 	Entries []scheduler.ScheduleEntry `json:"entries"`

@@ -14,11 +14,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/gookit/color"
 	log "github.com/sirupsen/logrus"
 	"github.com/tidwall/gjson"
 	"github.com/unkmonster/tmd/internal/downloader"
+	"github.com/unkmonster/tmd/internal/entity"
 	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/naming"
 	"github.com/unkmonster/tmd/internal/twitter"
@@ -666,8 +666,15 @@ func tweetDownloader(config *workerConfig, errch chan<- PackagedTweet, twech <-c
 			if !config.skipLoongTweet {
 				tweet := pt.GetTweet()
 				if tweet != nil && tweet.Creator != nil {
-					if tie, ok := pt.(TweetInEntity); ok && tie.Entity != nil {
-						parentDir := tie.Entity.ParentDir()
+					var ent *entity.UserEntity
+					switch v := pt.(type) {
+					case *TweetInEntity:
+						ent = v.Entity
+					case TweetInEntity:
+						ent = v.Entity
+					}
+					if ent != nil {
+						parentDir := ent.ParentDir()
 						if parentDir != "" {
 							userDirName := naming.UserDirTitle(tweet.Creator.Name, tweet.Creator.ScreenName, config.maxFileNameLen)
 							userDir := filepath.Join(parentDir, userDirName)
@@ -701,7 +708,7 @@ func tweetDownloader(config *workerConfig, errch chan<- PackagedTweet, twech <-c
 	}
 }
 
-func BatchDownloadTweet(ctx context.Context, client *resty.Client, skipLoongTweet bool, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, onTweetDone func(pt PackagedTweet, failed bool), pts ...PackagedTweet) []PackagedTweet {
+func BatchDownloadTweet(ctx context.Context, skipLoongTweet bool, dwn downloader.Downloader, fileWriter downloader.FileWriter, opts RuntimeOptions, onTweetDone func(pt PackagedTweet, failed bool), pts ...PackagedTweet) []PackagedTweet {
 	if len(pts) == 0 {
 		return nil
 	}

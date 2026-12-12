@@ -1,11 +1,13 @@
 package logging
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -310,4 +312,23 @@ func TestSanitizeHeadersHandlesNonCanonicalSensitiveNames(t *testing.T) {
 	assert.NotContains(t, gotText, "api-secret")
 	assert.Equal(t, "Bearer lower-secret", raw["authorization"][0])
 	assert.Equal(t, "api-secret", raw["x-api-key"][0])
+}
+
+func TestRedactErrorAndSanitizingFormatter(t *testing.T) {
+	assert.Equal(t, "", RedactError(nil))
+	assert.NotContains(t, RedactError(fmt.Errorf("token=my-secret")), "my-secret")
+
+	var buf bytes.Buffer
+	logger := log.New()
+	logger.SetOutput(&buf)
+	textFmt := NewTextFormatter()
+	textFmt.ForceColors = true
+	logger.SetFormatter(NewSanitizingFormatter(textFmt))
+
+	logger.WithField("token", "field-secret").Infof("request auth_token=msg-secret")
+	out := buf.String()
+	assert.NotContains(t, out, "field-secret")
+	assert.NotContains(t, out, "msg-secret")
+	assert.Contains(t, out, "\x1b[")
+	assert.Contains(t, out, "[redacted:")
 }

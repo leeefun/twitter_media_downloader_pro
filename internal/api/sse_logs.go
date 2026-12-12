@@ -10,17 +10,17 @@ import (
 )
 
 func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request) {
-	flusher, err := setupSSE(w)
-	if err != nil {
-		log.Errorf("[sse] Log stream setup failed error=%q", err.Error())
-		s.writeError(w, http.StatusInternalServerError, "Streaming not supported")
-		return
-	}
-
 	levelStr := r.URL.Query().Get("level")
 	if levelStr != "" && !isValidLogLevel(levelStr) {
 		log.Debugf("[sse] Invalid log level requested level=%q", levelStr)
 		s.writeError(w, http.StatusBadRequest, "Invalid log level: "+levelStr)
+		return
+	}
+
+	flusher, err := setupSSE(w)
+	if err != nil {
+		log.Errorf("[sse] Log stream setup failed error=%q", err.Error())
+		s.writeError(w, http.StatusInternalServerError, "Streaming not supported")
 		return
 	}
 	search := r.URL.Query().Get("q")

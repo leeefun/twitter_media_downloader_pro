@@ -5,12 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 
-	"github.com/go-resty/resty/v2"
 	log "github.com/sirupsen/logrus"
 
-	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/service"
 )
 
@@ -264,34 +261,4 @@ func Execute(ctx context.Context, args []string, deps *Dependencies) error {
 	}
 
 	return nil
-}
-
-// SetClientLogger 设置客户端日志
-// client.log 采用与主日志（tmd2.log）一致的全量策略：开启 resty debug 后
-// 每个 HTTP 请求/响应（方法、URL、状态码、耗时、headers、body）都会记录。
-// 敏感 Header、URL、请求/响应 Body 经 logging 的统一策略脱敏；单个 Body
-// 超过 256KB 的部分截断，避免格式化膨胀后超过轮转文件的单次写入上限。
-func SetClientLogger(client *resty.Client, out io.Writer) {
-	logger := log.New()
-	logger.SetLevel(log.DebugLevel)
-	logger.SetOutput(out)
-	formatter := logging.NewTextFormatter()
-	formatter.DisableQuote = true // resty 多行请求/响应块不做 %q 转义
-	logger.SetFormatter(formatter)
-	client.SetLogger(logging.NewSanitizingLogger(logger))
-	client.SetDebug(true)
-	// Resty applies the response limit before JSON indentation and the request
-	// limit after request-body formatting. 256KB keeps either block comfortably
-	// below lumberjack's 2MB single-write ceiling.
-	client.SetDebugBodyLimit(256 << 10)
-	client.OnRequestLog(func(rl *resty.RequestLog) error {
-		rl.Header = logging.SanitizeHeaders(rl.Header)
-		rl.Body = logging.SanitizeLogText(rl.Body)
-		return nil
-	})
-	client.OnResponseLog(func(rl *resty.ResponseLog) error {
-		rl.Header = logging.SanitizeHeaders(rl.Header)
-		rl.Body = logging.SanitizeLogText(rl.Body)
-		return nil
-	})
 }

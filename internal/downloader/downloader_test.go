@@ -17,6 +17,7 @@ import (
 	"time"
 
 	log "github.com/sirupsen/logrus"
+	"github.com/unkmonster/tmd/internal/logging"
 	"github.com/unkmonster/tmd/internal/utils"
 )
 
@@ -507,7 +508,7 @@ func TestDownloader_Download_LogSanitizesURL(t *testing.T) {
 }
 
 func TestDownloader_LogErrorSanitizesSensitiveText(t *testing.T) {
-	got := logError(errors.New("HTTP Error: 500 https://example.com/file.jpg?token=secret-token&name=orig"))
+	got := logging.RedactError(errors.New("HTTP Error: 500 https://example.com/file.jpg?token=secret-token&name=orig"))
 
 	if strings.Contains(got, "secret-token") {
 		t.Fatalf("logError leaked sensitive text: %s", got)

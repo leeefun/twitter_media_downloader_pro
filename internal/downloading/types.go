@@ -48,24 +48,15 @@ type RuntimeOptions struct {
 }
 
 func (o RuntimeOptions) normalizedMaxDownloadRoutine() int {
-	if o.MaxDownloadRoutine > 0 {
-		return o.MaxDownloadRoutine
-	}
-	return config.DefaultMaxDownloadRoutine()
+	return (&config.Config{MaxDownloadRoutine: o.MaxDownloadRoutine}).EffectiveMaxDownloadRoutine()
 }
 
 func (o RuntimeOptions) normalizedMaxUserFetchConcurrent() int {
-	if o.MaxUserFetchConcurrent > 0 {
-		return o.MaxUserFetchConcurrent
-	}
-	return config.DefaultMaxUserFetchConcurrent()
+	return (&config.Config{MaxUserFetchConcurrent: o.MaxUserFetchConcurrent}).EffectiveMaxUserFetchConcurrent()
 }
 
 func (o RuntimeOptions) normalizedMaxFileNameLen() int {
-	if o.MaxFileNameLen > 0 {
-		return o.MaxFileNameLen
-	}
-	return utils.DefaultMaxFileNameLen
+	return (&config.Config{MaxFileNameLen: o.MaxFileNameLen}).EffectiveMaxFileNameLen()
 }
 
 type batchSyncState struct {

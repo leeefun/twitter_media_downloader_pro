@@ -76,7 +76,6 @@
           discard: '放弃修改',
           dirtyHint: '保存后多数字段需重启 TMD 生效；API Key 立即生效。',
           none: '没有需要保存的修改。',
-          saved: '配置已保存',
           savedRestart: '配置已保存；部分字段需重启 TMD 后生效。',
           savedApiKey: '配置已保存；API Key 已更新并立即生效。',
           resetDone: '已放弃未保存的修改',
@@ -130,13 +129,11 @@
           placeholderKeep: '已设置 · 留空保留',
           remove: '删除',
           removeConfirm: '删除账号 #{n}？保存后该账号会从文件中移除。',
-          saved: 'Cookie 账号已保存',
           restart: 'Cookie 改动需要重启 TMD 后才能生效。',
           none: '没有需要保存的修改。',
           bothEmpty: '第 {n} 个账号的 Auth Token 与 CT0 不能同时为空。',
           loadFailed: 'Cookie 加载失败：{msg}',
           saveFailed: '保存 Cookie 失败：{msg}',
-          retry: '重新加载',
           dirty: '未保存'
         },
         raw: {
@@ -149,7 +146,6 @@
           loaded: '已加载 {path}',
           missing: '{path}（文件不存在）',
           confirm: '用编辑器内容覆盖 conf.yaml？保存前会自动备份。',
-          saved: 'conf.yaml 已保存，需重启生效。',
           restart: '配置已写入，部分字段需重启 TMD 后生效。',
           stale: '已有未保存的表单修改，表单未同步；请刷新页面后重新编辑。',
           empty: '内容为空，无法保存。',
@@ -162,7 +158,6 @@
           save: '保存文本',
           reload: '重新加载',
           confirm: '用编辑器内容覆盖 additional_cookies.yaml？保存前会自动备份。',
-          saved: 'Cookie 文件已保存，需重启生效。',
           empty: '内容为空，无法保存。',
           loadFailed: 'Cookie 原始文本加载失败：{msg}',
           saveFailed: '保存 Cookie 原始文本失败：{msg}'
@@ -180,8 +175,6 @@
           routineSub: '取用户并发 {n}',
           db: '数据库',
           dbSub: '列表 {lists} · 媒体实体 {entities}',
-          params: '只读参数',
-          dbDetail: '数据库统计',
           rootPath: '存储根目录',
           maxRoutine: '最大下载并发',
           maxFetch: '取用户并发上限',
@@ -209,7 +202,6 @@
           shutdown: '关闭服务器',
           shutdownDesc: '停止 TMD 服务，进行中的任务会被中断；恢复需在服务器上手动重启。',
           shutdownConfirm1: '确定要关闭 TMD 服务器？正在运行的任务会被中断。',
-          shutdownConfirm2: '再次确认：关闭后必须手动重启服务才能恢复，继续吗？',
           shutdownRequested: '已发送关闭指令…',
           shutdownDone: '服务已关闭。请到服务器上手动重启 TMD 后再刷新此页。',
           shutdownFailed: '关闭服务器失败：{msg}'
@@ -284,7 +276,6 @@
           discard: 'Discard',
           dirtyHint: 'Most fields take effect after restarting TMD; the API Key applies immediately.',
           none: 'Nothing to save.',
-          saved: 'Configuration saved',
           savedRestart: 'Configuration saved; some fields take effect after restarting TMD.',
           savedApiKey: 'Configuration saved; the API Key is updated and applies immediately.',
           resetDone: 'Unsaved changes discarded',
@@ -338,13 +329,11 @@
           placeholderKeep: 'set · leave empty to keep',
           remove: 'Remove',
           removeConfirm: 'Remove account #{n}? It is deleted from the file on save.',
-          saved: 'Cookie accounts saved',
           restart: 'Cookie changes take effect after restarting TMD.',
           none: 'Nothing to save.',
           bothEmpty: 'Account #{n}: Auth Token and CT0 cannot both be empty.',
           loadFailed: 'Could not load cookies: {msg}',
           saveFailed: 'Could not save cookies: {msg}',
-          retry: 'Reload',
           dirty: 'unsaved'
         },
         raw: {
@@ -357,7 +346,6 @@
           loaded: 'loaded {path}',
           missing: '{path} (file missing)',
           confirm: 'Overwrite conf.yaml with the editor content? A backup is created first.',
-          saved: 'conf.yaml saved. Restart TMD to apply.',
           restart: 'Config written. Some fields take effect after a TMD restart.',
           stale: 'The form has unsaved edits and was not refreshed; reload the page to edit again.',
           empty: 'Content is empty; nothing to save.',
@@ -370,7 +358,6 @@
           save: 'Save text',
           reload: 'Reload',
           confirm: 'Overwrite additional_cookies.yaml with the editor content? A backup is created first.',
-          saved: 'Cookie file saved. Restart TMD to apply.',
           empty: 'Content is empty; nothing to save.',
           loadFailed: 'Could not load raw cookies: {msg}',
           saveFailed: 'Could not save raw cookies: {msg}'
@@ -388,8 +375,6 @@
           routineSub: 'user fetch {n}',
           db: 'Database',
           dbSub: '{lists} lists · {entities} media entities',
-          params: 'Read-only parameters',
-          dbDetail: 'Database stats',
           rootPath: 'Storage root',
           maxRoutine: 'Max download concurrency',
           maxFetch: 'Max user fetch concurrency',
@@ -417,7 +402,6 @@
           shutdown: 'Shut down server',
           shutdownDesc: 'Stop TMD; running tasks are interrupted and must be restarted manually on the host.',
           shutdownConfirm1: 'Shut down the TMD server? Running tasks will be interrupted.',
-          shutdownConfirm2: 'Confirm again: the server must be started manually afterwards. Continue?',
           shutdownRequested: 'Shutdown requested…',
           shutdownDone: 'Server is shut down. Start TMD manually on the host, then reload this page.',
           shutdownFailed: 'Could not shut down the server: {msg}'
@@ -427,7 +411,6 @@
   });
 
   var GROUPS = ['basic', 'cookie', 'advanced', 'security'];
-  var NAV_ORDER = ['basic', 'cookie', 'advanced', 'security', 'runtime', 'danger'];
   var NAV_OFFSET = 158;
   var NUM_RANGE = {
     max_download_routine: [1, 100],
@@ -468,6 +451,10 @@
   function str(v) { return v === undefined || v === null ? '' : String(v); }
   function errText(err) {
     return err && err.message ? err.message : String(err);
+  }
+  function failToast(err, key) {
+    if (err && err.status === 401) return;
+    T.toast('error', t(key, { msg: errText(err) }));
   }
   function isMasked(v) {
     var s = str(v);
@@ -979,16 +966,20 @@
       updateDirtyState();
       return;
     }
-    if (!T.confirm(t('fields.clearConfirm', { label: fieldLabel(field) }))) return;
-    S.cleared[name] = true;
-    box.setAttribute('data-clearing', '1');
-    var target = box.querySelector('[data-input]');
-    if (target) {
-      target._prevValue = target.value;
-      target.value = '';
-    }
-    clearState(box);
-    updateDirtyState();
+    T.ask({ message: t('fields.clearConfirm', { label: fieldLabel(field) }), danger: true }).then(function (ok) {
+      if (!ok || !host) return;
+      var currentBox = fieldBoxEl(name);
+      if (!currentBox) return;
+      S.cleared[name] = true;
+      currentBox.setAttribute('data-clearing', '1');
+      var target = currentBox.querySelector('[data-input]');
+      if (target) {
+        target._prevValue = target.value;
+        target.value = '';
+      }
+      clearState(currentBox);
+      updateDirtyState();
+    });
   }
 
   function updateDirtyState() {
@@ -1073,6 +1064,7 @@
     }, function (err) {
       busy.fields = false;
       updateDirtyState();
+      if (err && err.status === 401) return;
       var message = errText(err);
       T.toast('error', t('fields.saveFailed', { msg: message }));
       // 服务端错误若点名了字段，就地标红并滚动过去；没有匹配时不猜字段，只保留消息条。
@@ -1174,19 +1166,21 @@
     if (!editor) return;
     var content = editor.value;
     if (!content.trim()) { T.toast('error', t('raw.empty')); return; }
-    if (!T.confirm(t('raw.confirm'))) return;
-    busy.raw = true;
-    T.api.put('/api/v1/config/raw', { content: content }).then(function () {
-      S.raw.content = content;
-      busy.raw = false;
-      T.toast('warn', t('raw.restart'));
-      T.reload();
-      if (collectFields().count === 0) loadFields();
-      else T.toast('warn', t('raw.stale'));
-      loadRuntime();
-    }, function (err) {
-      busy.raw = false;
-      T.toast('error', t('raw.saveFailed', { msg: errText(err) }));
+    T.ask({ message: t('raw.confirm'), danger: true }).then(function (ok) {
+      if (!ok || !host || busy.raw) return;
+      busy.raw = true;
+      T.api.put('/api/v1/config/raw', { content: content }).then(function () {
+        S.raw.content = content;
+        busy.raw = false;
+        T.toast('warn', t('raw.restart'));
+        T.reload();
+        if (collectFields().count === 0) loadFields();
+        else T.toast('warn', t('raw.stale'));
+        loadRuntime();
+      }, function (err) {
+        busy.raw = false;
+        failToast(err, 'raw.saveFailed');
+      });
     });
   }
 
@@ -1203,12 +1197,12 @@
       (existing ? ' data-source-index="' + esc(row.index) + '"' : '') + '>' +
       '<td class="sys-cookie-idx" data-label="' + esc(t('cookies.headerIndex')) + '">' + (index + 1) + '</td>' +
       '<td data-label="' + esc(t('cookies.headerToken')) + '">' +
-        '<input class="input mono" type="password" autocomplete="off" data-cookie="auth_token" value="' + esc(row.token || '') + '"' +
+        '<input class="input mono" type="password" data-cookie="auth_token" value="' + esc(row.token || '') + '"' +
           ' placeholder="' + esc(tokenPlaceholder) + '" autocomplete="off" spellcheck="false"' +
           ' aria-label="' + esc(t('cookies.headerToken') + ' #' + (index + 1)) + '">' +
       '</td>' +
       '<td data-label="' + esc(t('cookies.headerCt0')) + '">' +
-        '<input class="input mono" type="password" autocomplete="off" data-cookie="ct0" value="' + esc(row.ct0 || '') + '"' +
+        '<input class="input mono" type="password" data-cookie="ct0" value="' + esc(row.ct0 || '') + '"' +
           ' placeholder="' + esc(ct0Placeholder) + '" autocomplete="off" spellcheck="false"' +
           ' aria-label="' + esc(t('cookies.headerCt0') + ' #' + (index + 1)) + '">' +
       '</td>' +
@@ -1407,7 +1401,7 @@
     }, function (err) {
       busy.cookies = false;
       updateCookieState();
-      T.toast('error', t('cookies.saveFailed', { msg: errText(err) }));
+      failToast(err, 'cookies.saveFailed');
     });
   }
 
@@ -1473,16 +1467,18 @@
     if (!editor) return;
     var content = editor.value;
     if (!content.trim()) { T.toast('error', t('cookiesRaw.empty')); return; }
-    if (!T.confirm(t('cookiesRaw.confirm'))) return;
-    busy.cookiesRaw = true;
-    T.api.put('/api/v1/cookies/raw', { content: content }).then(function () {
-      S.cookiesRaw.content = content;
-      busy.cookiesRaw = false;
-      T.toast('warn', t('cookies.restart'));
-      if (!cookiesDirty()) loadCookies();
-    }, function (err) {
-      busy.cookiesRaw = false;
-      T.toast('error', t('cookiesRaw.saveFailed', { msg: errText(err) }));
+    T.ask({ message: t('cookiesRaw.confirm'), danger: true }).then(function (ok) {
+      if (!ok || !host || busy.cookiesRaw) return;
+      busy.cookiesRaw = true;
+      T.api.put('/api/v1/cookies/raw', { content: content }).then(function () {
+        S.cookiesRaw.content = content;
+        busy.cookiesRaw = false;
+        T.toast('warn', t('cookies.restart'));
+        if (!cookiesDirty()) loadCookies();
+      }, function (err) {
+        busy.cookiesRaw = false;
+        failToast(err, 'cookiesRaw.saveFailed');
+      });
     });
   }
 
@@ -1530,35 +1526,35 @@
     var input = host.querySelector('[data-role="session-key"]');
     var key = input ? String(input.value).trim() : '';
     if (!key) { T.toast('warn', t('session.loginRequired')); if (input) input.focus(); return; }
-    button.disabled = true;
+    T.setBusy(button, true);
     T.login(key).then(function () {
       if (input) input.value = '';
       T.toast('success', t('session.loginOk'));
       renderSession();
     }, function (err) {
-      T.toast('error', t('session.loginFailed', { msg: errText(err) }));
-    }).then(function () { button.disabled = false; });
+      failToast(err, 'session.loginFailed');
+    }).then(function () { T.setBusy(button, false); });
   }
 
   function sessionTest(button) {
     if (!host || button.disabled) return;
     var label = button.textContent;
-    button.disabled = true;
+    T.setBusy(button, true);
     button.textContent = t('session.testing');
     T.api.get('/api/v1/tasks', { page_size: 1 }).then(function () {
       T.toast('success', t('session.testOk'));
       renderSession();
     }, function (err) {
-      T.toast('error', t('session.loginFailed', { msg: errText(err) }));
+      failToast(err, 'session.loginFailed');
     }).then(function () {
-      button.disabled = false;
+      T.setBusy(button, false);
       button.textContent = label;
     });
   }
 
   function sessionRefresh(button) {
     if (!host || button.disabled) return;
-    button.disabled = true;
+    T.setBusy(button, true);
     T.refreshToken().then(function (ok) {
       if (ok) {
         T.toast('success', t('session.refreshOk'));
@@ -1567,8 +1563,8 @@
       }
       renderSession();
     }, function (err) {
-      T.toast('error', t('session.refreshFailed', { msg: errText(err) }));
-    }).then(function () { button.disabled = false; });
+      failToast(err, 'session.refreshFailed');
+    }).then(function () { T.setBusy(button, false); });
   }
 
   function sessionClear(button) {
@@ -1690,14 +1686,14 @@
   }
 
   function runClearErrors(button) {
-    if (button) button.disabled = true;
+    T.setBusy(button, true);
     T.api.del('/api/v1/errors').then(function () {
-      if (button) button.disabled = false;
+      T.setBusy(button, false);
       T.toast('success', t('danger.clearErrorsDone'));
       T.reload();
     }, function (err) {
-      if (button) button.disabled = false;
-      T.toast('error', t('danger.clearErrorsFailed', { msg: errText(err) }));
+      T.setBusy(button, false);
+      failToast(err, 'danger.clearErrorsFailed');
     });
   }
 
@@ -1713,8 +1709,8 @@
 
   function runShutdown(button) {
     T.toast('warn', t('danger.shutdownRequested'));
-    if (button) button.disabled = true;
-    if (timer) { clearInterval(timer); timer = null; }
+    T.setBusy(button, true);
+    stopPolling();
     T.api.post('/api/v1/server/shutdown').then(function () {
       T.toast('error', t('danger.shutdownDone'));
       if (host) {
@@ -1724,9 +1720,9 @@
       // 服务端进程已退出：整页进入停机态，停止轮询与 SSE，避免继续打已关闭的端口。
       if (typeof T.markServerStopped === 'function') T.markServerStopped();
     }, function (err) {
-      if (button) button.disabled = false;
-      if (!timer) timer = setInterval(loadRuntime, 30000);
-      T.toast('error', t('danger.shutdownFailed', { msg: errText(err) }));
+      T.setBusy(button, false);
+      startPolling();
+      failToast(err, 'danger.shutdownFailed');
     });
   }
 
@@ -1820,8 +1816,8 @@
 
     if (action === 'refresh') {
       if (isDirty() && !T.confirm(t('discard'))) return;
-      button.disabled = true;
-      refresh().then(function () { button.disabled = false; });
+      T.setBusy(button, true);
+      refresh().then(function () { T.setBusy(button, false); }, function () { T.setBusy(button, false); });
       return;
     }
     if (action === 'field-clear') {
@@ -1861,16 +1857,6 @@
     if (target.hasAttribute && target.hasAttribute('data-cookie')) updateCookieState();
   }
 
-  function onLeaveGuard(event) {
-    if (!isDirty()) return;
-    var target = event.target;
-    var trigger = target && target.closest ? target.closest('[data-nav],[data-lang-set]') : null;
-    if (!trigger) return;
-    if (T.confirm(t('discard'))) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
   function onBeforeUnload(event) {
     if (!isDirty()) return;
     event.preventDefault();
@@ -1880,12 +1866,47 @@
 
   function onKeydown(event) {
     if (!(event.ctrlKey || event.metaKey) || String(event.key).toLowerCase() !== 's') return;
-    if (!host || !host.parentNode) return;
+    if (!host || host.hidden || !host.parentNode) return;
     event.preventDefault();
     if (collectFields().count > 0) saveFields();
   }
 
   /* ---------------- view registration ---------------- */
+
+  var windowBound = false;
+
+  function bindWindow() {
+    if (windowBound) return;
+    windowBound = true;
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('wheel', releaseNavPin, { passive: true });
+    window.addEventListener('touchmove', releaseNavPin, { passive: true });
+    window.addEventListener('keydown', onNavKeyScroll);
+    window.addEventListener('beforeunload', onBeforeUnload);
+  }
+
+  function unbindWindow() {
+    if (!windowBound) return;
+    windowBound = false;
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('wheel', releaseNavPin);
+    window.removeEventListener('touchmove', releaseNavPin);
+    window.removeEventListener('keydown', onNavKeyScroll);
+    window.removeEventListener('beforeunload', onBeforeUnload);
+    if (rafId) { window.cancelAnimationFrame(rafId); rafId = 0; }
+  }
+
+  function startPolling() {
+    if (timer) return;
+    timer = setInterval(function () {
+      if (document.hidden || !host || host.hidden) return;
+      loadRuntime();
+    }, 30000);
+  }
+
+  function stopPolling() {
+    if (timer) { clearInterval(timer); timer = null; }
+  }
 
   T.views.register('system', {
     mount: function (root) {
@@ -1916,28 +1937,27 @@
       host.addEventListener('click', onNavClick);
       host.addEventListener('input', onInput);
       host.addEventListener('keydown', onKeydown);
-      window.addEventListener('scroll', onScroll, { passive: true });
-      window.addEventListener('wheel', releaseNavPin, { passive: true });
-      window.addEventListener('touchmove', releaseNavPin, { passive: true });
-      window.addEventListener('keydown', onNavKeyScroll);
-      document.addEventListener('click', onLeaveGuard, true);
-      window.addEventListener('beforeunload', onBeforeUnload);
+      bindWindow();
 
       refresh();
-      timer = setInterval(loadRuntime, 30000);
+      startPolling();
 
       return {
         refresh: function () { return refresh(); },
+        onHide: function () {
+          stopPolling();
+          unbindWindow();
+        },
+        onShow: function () {
+          bindWindow();
+          startPolling();
+          loadRuntime();
+          renderSession();
+        },
         canLeave: function () { return !isDirty() || T.confirm(t('discard')); },
         destroy: function () {
-          if (timer) { clearInterval(timer); timer = null; }
-          window.removeEventListener('scroll', onScroll);
-          window.removeEventListener('wheel', releaseNavPin);
-          window.removeEventListener('touchmove', releaseNavPin);
-          window.removeEventListener('keydown', onNavKeyScroll);
-          document.removeEventListener('click', onLeaveGuard, true);
-          window.removeEventListener('beforeunload', onBeforeUnload);
-          if (rafId) { window.cancelAnimationFrame(rafId); rafId = 0; }
+          stopPolling();
+          unbindWindow();
           if (host) {
             host.removeEventListener('click', onClick);
             host.removeEventListener('click', onNavClick);

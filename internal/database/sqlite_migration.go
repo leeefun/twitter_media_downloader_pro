@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/unkmonster/tmd/internal/utils"
 )
 
 // migrateExistingDatabase validates an existing SQLite file and rebuilds it
@@ -187,7 +188,7 @@ func copyFile(srcPath string, dstPath string) error {
 }
 
 func copyFileIfExists(srcPath string, dstPath string) error {
-	exists, err := fileExists(srcPath)
+	exists, err := utils.PathExists(srcPath)
 	if err != nil {
 		return err
 	}
@@ -195,17 +196,6 @@ func copyFileIfExists(srcPath string, dstPath string) error {
 		return nil
 	}
 	return copyFile(srcPath, dstPath)
-}
-
-func fileExists(path string) (bool, error) {
-	_, err := os.Stat(path)
-	if err == nil {
-		return true, nil
-	}
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	return false, err
 }
 
 func removeSQLiteFiles(path string) {
@@ -238,7 +228,7 @@ func replaceSQLiteFiles(path string, tempPath string) error {
 // reached path. A stranded .migrating file without that original is ambiguous,
 // so callers must fail closed rather than let SQLite create a blank database.
 func recoverInterruptedSQLiteReplacement(path string) (bool, error) {
-	exists, err := fileExists(path)
+	exists, err := utils.PathExists(path)
 	if err != nil {
 		return false, fmt.Errorf("inspect database path %q: %w", path, err)
 	}
@@ -247,12 +237,12 @@ func recoverInterruptedSQLiteReplacement(path string) (bool, error) {
 	}
 
 	holdingPath := path + ".replacing"
-	holdingExists, err := fileExists(holdingPath)
+	holdingExists, err := utils.PathExists(holdingPath)
 	if err != nil {
 		return false, fmt.Errorf("inspect original replacement path %q: %w", holdingPath, err)
 	}
 	tempPath := path + ".migrating"
-	tempExists, err := fileExists(tempPath)
+	tempExists, err := utils.PathExists(tempPath)
 	if err != nil {
 		return false, fmt.Errorf("inspect migration target %q: %w", tempPath, err)
 	}
@@ -278,7 +268,7 @@ func moveSQLiteFiles(srcPath string, dstPath string, requireMain bool) error {
 		src := srcPath + suffix
 		dst := dstPath + suffix
 
-		exists, err := fileExists(src)
+		exists, err := utils.PathExists(src)
 		if err != nil {
 			rollbackSQLiteFileMoves(dstPath, srcPath, movedSuffixes)
 			return fmt.Errorf("failed to inspect %q: %w", src, err)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/unkmonster/tmd/internal/utils"
 )
 
 // Kind 是 /dl 命令的目标类型。
@@ -26,9 +28,10 @@ type Request struct {
 
 // 命令解析错误。
 var (
-	ErrEmptyTarget   = errors.New("empty download target")
-	ErrInvalidKind   = errors.New("invalid download kind")
-	ErrInvalidListID = errors.New("invalid list id")
+	ErrEmptyTarget       = errors.New("empty download target")
+	ErrInvalidKind       = errors.New("invalid download kind")
+	ErrInvalidListID     = errors.New("invalid list id")
+	ErrInvalidScreenName = errors.New("invalid screen name")
 )
 
 // KindFromString 把命令里的类型词转换为 Kind。
@@ -68,7 +71,7 @@ func ParseDownloadCommand(raw string) (Request, error) {
 	return NewDownloadRequest(kind, target, flags)
 }
 
-// NewDownloadRequest 校验目标并生成 Request。列表类型要求十进制数字 ID。
+// NewDownloadRequest 校验目标并生成 Request。列表要求非零十进制 ID，用户与关注列表要求合法 screen name。
 func NewDownloadRequest(kind Kind, target string, flags DownloadOptions) (Request, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
@@ -83,25 +86,31 @@ func NewDownloadRequest(kind Kind, target string, flags DownloadOptions) (Reques
 		}
 		req.ListID = id
 	case KindUser, KindFollowing:
+		normalized := utils.NormalizeScreenName(target)
+		if !utils.IsValidScreenName(normalized) {
+			return Request{}, ErrInvalidScreenName
+		}
+		req.Target = normalized
 	default:
 		return Request{}, ErrInvalidKind
 	}
 	return req, nil
 }
 
-// 命令回复文案。所有平台共用，避免同样的提示在各适配器里各写一份。
+// 命令回复文案。
 const (
-	UsageDownload      = "Usage: /dl [user|list|foll] <target> [opt=val ...]\nOptions: auto_follow/af, skip_profile/sp, no_retry/nr, follow_members/fm"
-	UsageDownloadShort = "Usage: /dl [user|list|foll] <target>"
-	UsageStatus        = "Usage: /status <task_id>"
-	UsageCancel        = "Usage: /cancel <task_id>"
-
-	TaskNotFound       = "Task not found."
-	TaskNotCancellable = "Task already in terminal state."
-	NoTasks            = "No tasks."
-	EnqueueFailed      = "Failed to enqueue download task."
-	InvalidListIDText  = "Invalid list ID. Must be a number."
-	UnauthorizedText   = "⛔ Unauthorized"
+	UsageDownload         = "Usage: /dl [user|list|foll] <target> [opt=val ...]\nOptions: auto_follow/af, skip_profile/sp, no_retry/nr, follow_members/fm"
+	UsageDownloadShort    = "Usage: /dl [user|list|foll] <target>"
+	UsageStatus           = "Usage: /status <task_id>"
+	UsageCancel           = "Usage: /cancel <task_id>"
+	UnknownCommandText    = "Unknown command. Send /help for available commands."
+	TaskNotFound          = "Task not found."
+	TaskNotCancellable    = "Task already in terminal state."
+	NoTasks               = "No tasks."
+	EnqueueFailed         = "Failed to enqueue download task."
+	InvalidListIDText     = "Invalid list ID. Must be a number."
+	InvalidScreenNameText = "Invalid screen name. Use 1-15 letters, digits, or underscores."
+	UnauthorizedText      = "⛔ Unauthorized"
 
 	HelpText = "TMD Bot running.\n" +
 		"/dl [user|list|foll] <target> [opt=val ...] - download\n" +

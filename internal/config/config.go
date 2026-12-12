@@ -3,11 +3,11 @@ package config
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -52,6 +52,30 @@ type Config struct {
 	APIKey                 string `yaml:"api_key"`
 	BindAddress            string `yaml:"bind_address"`
 }
+
+// EffectiveMaxDownloadRoutine 返回生效的最大下载并发数（0 值回退到默认值）。
+func (c *Config) EffectiveMaxDownloadRoutine() int {
+	if c != nil && c.MaxDownloadRoutine > 0 {
+		return c.MaxDownloadRoutine
+	}
+	return DefaultMaxDownloadRoutine()
+}
+
+// EffectiveMaxUserFetchConcurrent 返回生效的 UserMedia 抓取并发数（0 值回退到默认值）。
+func (c *Config) EffectiveMaxUserFetchConcurrent() int {
+	if c != nil && c.MaxUserFetchConcurrent > 0 {
+		return c.MaxUserFetchConcurrent
+	}
+	return DefaultMaxUserFetchConcurrent()
+}
+
+// EffectiveMaxFileNameLen 返回生效的文件名最大长度（0 值回退到默认值）。
+func (c *Config) EffectiveMaxFileNameLen() int {
+	if c != nil && c.MaxFileNameLen > 0 {
+		return c.MaxFileNameLen
+	}
+	return utils.DefaultMaxFileNameLen
+}
 type BotConfig struct {
 	Telegram *TelegramBotConfig `yaml:"telegram,omitempty"`
 	Discord  *DiscordBotConfig  `yaml:"discord,omitempty"`
@@ -94,12 +118,13 @@ type FeishuBotConfig struct {
 
 // FieldDef 字段定义，包含 getter/setter 实现双向绑定
 type FieldDef struct {
-	Name    string                      // 字段名（用于日志和状态显示）
-	EnvName string                      // 环境变量名（用于支持环境变量覆盖配置）
-	Prompt  string                      // 提示文本
-	Default string                      // 默认值（新配置或零值时使用）
-	Getter  func(*Config) string        // 获取当前值
-	Setter  func(*Config, string) error // 设置值并验证
+	Name     string                      // 字段名（用于日志和状态显示）
+	EnvName  string                      // 环境变量名（用于支持环境变量覆盖配置）
+	Prompt   string                      // 提示文本
+	Default  string                      // 默认值（新配置或零值时使用）
+	Required bool                        // 是否为必填配置项
+	Getter   func(*Config) string        // 获取当前值
+	Setter   func(*Config, string) error // 设置值并验证
 }
 
 type StartupLoadResult struct {
@@ -112,11 +137,12 @@ type StartupLoadResult struct {
 func GetFieldDefs() []FieldDef {
 	return []FieldDef{
 		{
-			Name:    "root_path",
-			EnvName: "TMD_ROOT_PATH",
-			Prompt:  "enter storage dir",
-			Default: "",
-			Getter:  func(c *Config) string { return c.RootPath },
+			Name:     "root_path",
+			EnvName:  "TMD_ROOT_PATH",
+			Prompt:   "enter storage dir",
+			Default:  "",
+			Required: true,
+			Getter:   func(c *Config) string { return c.RootPath },
 			Setter: func(c *Config, v string) error {
 				absPath, err := normalizeRootPath(v)
 				if err != nil {
@@ -148,10 +174,7 @@ func GetFieldDefs() []FieldDef {
 			Prompt:  "enter max download routine",
 			Default: strconv.Itoa(DefaultMaxDownloadRoutine()),
 			Getter: func(c *Config) string {
-				if c.MaxDownloadRoutine == 0 {
-					return strconv.Itoa(DefaultMaxDownloadRoutine())
-				}
-				return strconv.Itoa(c.MaxDownloadRoutine)
+				return strconv.Itoa(c.EffectiveMaxDownloadRoutine())
 			},
 			Setter: func(c *Config, v string) error {
 				n, err := parseIntWithDefault(v, DefaultMaxDownloadRoutine())
@@ -174,10 +197,7 @@ func GetFieldDefs() []FieldDef {
 			Prompt:  "enter max user media fetch concurrent",
 			Default: strconv.Itoa(DefaultMaxUserFetchConcurrent()),
 			Getter: func(c *Config) string {
-				if c.MaxUserFetchConcurrent == 0 {
-					return strconv.Itoa(DefaultMaxUserFetchConcurrent())
-				}
-				return strconv.Itoa(c.MaxUserFetchConcurrent)
+				return strconv.Itoa(c.EffectiveMaxUserFetchConcurrent())
 			},
 			Setter: func(c *Config, v string) error {
 				n, err := parseIntWithDefault(v, DefaultMaxUserFetchConcurrent())
@@ -201,10 +221,7 @@ func GetFieldDefs() []FieldDef {
 			Prompt:  fmt.Sprintf("enter max file name length (%d-%d)", MinFileNameLen, MaxFileNameLen),
 			Default: strconv.Itoa(utils.DefaultMaxFileNameLen),
 			Getter: func(c *Config) string {
-				if c.MaxFileNameLen == 0 {
-					return strconv.Itoa(utils.DefaultMaxFileNameLen)
-				}
-				return strconv.Itoa(c.MaxFileNameLen)
+				return strconv.Itoa(c.EffectiveMaxFileNameLen())
 			},
 			Setter: func(c *Config, v string) error {
 				n, err := parseIntWithDefault(v, utils.DefaultMaxFileNameLen)
@@ -284,15 +301,16 @@ func proxyURLForError(raw string) string {
 	return logging.RedactSensitiveText(raw)
 }
 
-func normalizeRootPath(raw string) (string, error) {
+func normalizeRootPathValue(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", fmt.Errorf("storage dir cannot be empty")
 	}
-	// 归一化逻辑与 path 包共享（Clean + 绝对路径）。MkdirAll 在归一化后的
-	// 绝对路径上执行，避免相对 root 在 cwd 误建目录（path 包在 StorePath
-	// 构造时同样创建这些目录，此处为配置加载阶段的急切创建）。
-	absPath, err := path.NormalizeRoot(raw)
+	return path.NormalizeRoot(raw)
+}
+
+func normalizeRootPath(raw string) (string, error) {
+	absPath, err := normalizeRootPathValue(raw)
 	if err != nil {
 		return "", err
 	}
@@ -364,7 +382,16 @@ func ReadConf(path string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ParseConfYAML(data)
+	conf, err := ParseConfYAML(data)
+	if err != nil {
+		return nil, err
+	}
+	if conf.RootPath != "" {
+		if err := os.MkdirAll(conf.RootPath, 0755); err != nil {
+			return nil, fmt.Errorf("invalid root_path: %w", err)
+		}
+	}
+	return conf, nil
 }
 
 func WriteConf(path string, conf *Config) error {
@@ -372,7 +399,7 @@ func WriteConf(path string, conf *Config) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data, 0600)
+	return utils.WriteFileAtomic(path, data, 0600)
 }
 
 func ParseConfYAML(data []byte) (*Config, error) {
@@ -410,7 +437,7 @@ func NormalizeLoadedConf(conf *Config) error {
 
 	conf.RootPath = strings.TrimSpace(conf.RootPath)
 	if conf.RootPath != "" {
-		absPath, err := normalizeRootPath(conf.RootPath)
+		absPath, err := normalizeRootPathValue(conf.RootPath)
 		if err != nil {
 			return fmt.Errorf("invalid root_path: %w", err)
 		}
@@ -543,6 +570,9 @@ func LoadBotConfig(path string) (*BotConfig, error) {
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
 	if err := decoder.Decode(conf); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	return conf, nil
@@ -583,45 +613,5 @@ func writeYAMLFile(path string, in interface{}) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data, 0600)
-}
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-
-	file, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-
-	tmpPath := file.Name()
-	success := false
-	defer func() {
-		file.Close()
-		if !success {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if err := file.Chmod(perm); err != nil {
-		return err
-	}
-	if _, err := io.Copy(file, bytes.NewReader(data)); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-
-	success = true
-	return nil
+	return utils.WriteFileAtomic(path, data, 0600)
 }
